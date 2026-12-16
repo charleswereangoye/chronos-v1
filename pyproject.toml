@@ -47,6 +47,11 @@ briefing = [
     "icalendar>=6.1,<8",
     "python-dateutil>=2.8,<3",
 ]
+# Offline voice notes: transcribed on your machine instead of sent to an LLM.
+# Not part of `bot` (about 60 MB of packages plus a 78 MB model).
+voice = ["faster-whisper>=1.2,<2"]
+# Local OCR: text from photos and scanned PDFs. Not part of `bot` (about 89 MB).
+ocr = ["rapidocr>=3.10,<4"]
 # Small local models (prompt-injection check). Optional: without them Chronos
 # falls back to simple pattern rules. Model files download on first use.
 models = [
