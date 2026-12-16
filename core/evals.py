@@ -273,17 +273,23 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--live", action="store_true", help="send the cases to the configured LLM (uses API calls)")
     parser.add_argument("--prompt", help="only this prompt, e.g. social.critic")
     args = parser.parse_args(argv)
+    if args.live:
+        from dotenv import load_dotenv
+
+        load_dotenv(ROOT / ".env")  # API keys, as the bot and the doctor read them
 
     sets = [s for s in all_sets() if not args.prompt or s.prompt_id == args.prompt]
     if not sets:
         print(f"No test set for {args.prompt!r}." if args.prompt else "No test sets found.")
         return 1
-    results = [r for s in sets for r in (run_live(s) if args.live else run_offline(s))]
-    for r in results:
-        extra = f"  {r.model} {r.seconds}s" if args.live else ""
-        print(f"{'PASS' if r.passed else 'FAIL'}  {r.prompt_id} v{prompts.get(r.prompt_id).version}  {r.case_id}{extra}")
-        for reason in r.failures:
-            print(f"        {reason}")
+    results: list[CaseResult] = []
+    for eval_set in sets:  # print each test set as it finishes: a live run takes a while
+        for r in run_live(eval_set) if args.live else run_offline(eval_set):
+            results.append(r)
+            extra = f"  {r.model} {r.seconds}s" if args.live else ""
+            print(f"{'PASS' if r.passed else 'FAIL'}  {r.prompt_id} v{prompts.get(r.prompt_id).version}  {r.case_id}{extra}", flush=True)
+            for reason in r.failures:
+                print(f"        {reason}", flush=True)
     passed = sum(r.passed for r in results)
     print(f"\n{passed}/{len(results)} cases passed ({'live' if args.live else 'offline'}).")
     covered = {s.prompt_id for s in all_sets()}

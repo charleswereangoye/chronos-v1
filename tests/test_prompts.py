@@ -229,3 +229,12 @@ sample_answer = "ok"
     assert result.passed and result.answer == "ok" and result.model == "gemini/m"
     with connect() as conn:
         assert conn.execute("SELECT task FROM llm_calls").fetchone()[0] == "eval.demo.greet"
+
+
+def test_tailoring_never_adds_skills_the_candidate_lacks():
+    """Found by the live test set: the model added Kubernetes and Go because the job asked for them."""
+    from agents.job_seeking.profile_synthesizer import keep_known_skills
+
+    base = {"skills": ["Python", "Docker", "PostgreSQL"]}
+    out = keep_known_skills({"name": "A", "skills": ["Python 3", "PostgreSQL", "Kubernetes", "Go"]}, base)
+    assert out["skills"] == ["Python 3", "PostgreSQL"] and out["name"] == "A"

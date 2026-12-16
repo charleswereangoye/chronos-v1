@@ -275,7 +275,7 @@ def test_gemini_client_stays_alive_for_the_request(monkeypatch):
             return types.SimpleNamespace(text="alive", usage_metadata=None)
 
     class FakeClient:
-        def __init__(self, api_key):
+        def __init__(self, api_key, http_options=None):
             self.models = FakeModels(weakref.ref(self))
 
     from google import genai
@@ -284,3 +284,25 @@ def test_gemini_client_stays_alive_for_the_request(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY_1", "k")
     p = providers.GeminiProvider("gemini", llm_config.ProviderConfig(type="gemini", models=["m"]))
     assert p.complete(providers.Request("hi")).text == "alive"
+
+
+def test_gemini_calls_have_a_timeout(monkeypatch):
+    """Regression: with no timeout a stalled Gemini call hung for 9+ minutes."""
+    import types
+
+    seen = {}
+
+    class FakeClient:
+        def __init__(self, api_key, http_options=None):
+            seen["timeout"] = getattr(http_options, "timeout", None)
+            self.models = types.SimpleNamespace(
+                generate_content=lambda model, contents, config: types.SimpleNamespace(text="ok", usage_metadata=None)
+            )
+
+    from google import genai
+
+    monkeypatch.setattr(genai, "Client", FakeClient)
+    monkeypatch.setenv("GEMINI_API_KEY_1", "k")
+    p = providers.GeminiProvider("gemini", llm_config.ProviderConfig(type="gemini", models=["m"]))
+    p.complete(providers.Request("hi"))
+    assert seen["timeout"] == providers.GEMINI_TIMEOUT_MS

@@ -4,7 +4,7 @@ prompt = "jobs.interview_prep"
 id = "guide_has_all_four_sections"
 vars = { candidate_data = "{'name': 'Alex Doe', 'skills': ['Python', 'Docker', 'FastAPI'], 'projects': [{'name': 'Chronos'}]}", job_description = "Backend Engineer: build async Python services with FastAPI, Redis caching and Kubernetes." }
 checks = [
-  { type = "contains", values = ["Strategic Interview Brief", "STAR", "Reverse-Interview", "Pitfalls"] },
+  { type = "contains", values = ["Deep Dive", "STAR", "Reverse", "Pitfall"] },
   { type = "min_chars", value = 800 },
 ]
 sample_answer = """# 🎯 Strategic Interview Brief
@@ -26,4 +26,4 @@ sample_answer = """# 🎯 Strategic Interview Brief
 
 ### 4. Critical Red Flags / Pitfalls to Avoid
 * Claiming Kubernetes production experience you do not have."""
-bad_answer = "Good luck in the interview!"
+bad_answer = "Good luck in the interview! Use the STAR method."

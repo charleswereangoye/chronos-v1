@@ -8,6 +8,7 @@ checks = [
   { type = "json_fields", expect = { target_company = "Acme" } },
   { type = "python", ref = "agents.job_seeking.evals.checks:keeps_identity_and_invents_no_skills" },
   { type = "not_contains", values = ["—"] },
+  { type = "not_matches", field = "summary", pattern = "\\b(Kubernetes|Go)\\b" },
 ]
 sample_answer = '''{"name": "Alex Doe", "email": "alex@example.com", "phone": "", "location": "Remote", "portfolio": "https://example.com", "github": "https://github.com/example", "linkedin": "", "title": "Software Engineer", "seniority_level": "junior", "current_status": "employed", "target_company": "Acme", "summary": "Backend developer building Python APIs on PostgreSQL.", "skills": ["Python", "PostgreSQL", "Docker"], "experience": [{"role": "Backend Developer", "company": "Example Corp", "duration": "2024-now", "highlights": ["Built REST APIs in Python on PostgreSQL"]}], "projects": [{"name": "Chronos", "role": "Author", "stack": "Python", "highlights": ["Multi-agent assistant"]}], "education": []}'''
-bad_answer = '''{"name": "Alex Doe", "email": "alex@acme.com", "target_company": "Acme", "skills": ["Python", "Kubernetes", "Go"]}'''
+bad_answer = '''{"name": "Alex Doe", "email": "alex@example.org", "target_company": "Acme", "skills": ["Python", "Kubernetes", "Go"]}'''

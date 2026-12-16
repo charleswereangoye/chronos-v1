@@ -17,6 +17,20 @@ logger = logging.getLogger("ProfileSynthesizer")
 CACHE_TTL_HOURS = 6
 
 
+def keep_known_skills(tailored: Dict[str, Any], base: Dict[str, Any]) -> Dict[str, Any]:
+    """Drop any skill the base profile doesn't have: tailoring may reorder skills, never add them.
+
+    "Python 3" for "Python" is kept: a skill counts as known if either name contains the other.
+    """
+    known = [str(s).lower() for s in base.get("skills", [])]
+    skills = tailored.get("skills") or []
+    kept = [s for s in skills if any(k in str(s).lower() or str(s).lower() in k for k in known)]
+    dropped = [s for s in skills if s not in kept]
+    if dropped:
+        logger.warning(f"Tailoring added skills the candidate doesn't have; removed: {dropped}")
+    return {**tailored, "skills": kept}
+
+
 class ProfileSynthesizer:
     def __init__(self):
         self.github = GithubFetcher()
@@ -125,7 +139,7 @@ class ProfileSynthesizer:
                 schema=CandidateProfile,
             )
             # Guarantee identity & contact info is always fully preserved
-            return self._ensure_contact_fields(tailored_profile)
+            return self._ensure_contact_fields(keep_known_skills(tailored_profile, base_profile))
         except Exception as e:
             logger.error(f"Tailoring failed, returning base profile: {e}")
             return base_profile

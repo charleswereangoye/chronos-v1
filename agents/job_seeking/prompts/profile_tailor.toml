@@ -1,4 +1,4 @@
-version = 1
+version = 2
 description = "Tailors the candidate profile to one job description without inventing experience."
 template = '''
 You are an expert technical resume strategist.
@@ -6,6 +6,8 @@ Tailor the candidate's JSON profile to align directly with the target job requir
 
 CRITICAL INSTRUCTIONS:
 1. KEEP THE PROFILE AUTHENTIC: Emphasize real skills ({{ skills }}) matching the job description without fabricating unearned experience.
+   - `skills` may only contain skills from the BASE CANDIDATE PROFILE. Reorder them to put the most relevant first, but never add a skill just because the job asks for it.
+   - `summary` and highlights may only mention technologies the base profile shows. If the job wants something the candidate lacks, leave it out.
 2. ABSOLUTELY NO em-dashes (—).
 3. Align `summary`, `skills`, `experience.highlights`, and `projects` to the tech stack in the job description.
 4. Extract `target_company` accurately.

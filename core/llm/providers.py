@@ -19,6 +19,7 @@ import httpx
 from core.llm.config import ProviderConfig
 
 TIMEOUT = httpx.Timeout(60.0, connect=10.0)
+GEMINI_TIMEOUT_MS = 60_000  # the Gemini SDK has no timeout by default: a stalled call would hang forever
 
 
 class ProviderError(RuntimeError):
@@ -97,7 +98,7 @@ class GeminiProvider(Provider):
                 if req.schema:
                     config.response_json_schema = req.schema
                 # Keep a reference: the SDK closes its connection when the client is garbage collected
-                client = genai.Client(api_key=key)
+                client = genai.Client(api_key=key, http_options=types.HttpOptions(timeout=GEMINI_TIMEOUT_MS))
                 response = client.models.generate_content(model=model, contents=req.prompt, config=config)
                 usage = getattr(response, "usage_metadata", None)
                 return Completion(
