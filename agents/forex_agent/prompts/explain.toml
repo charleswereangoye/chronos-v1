@@ -1,0 +1,20 @@
+version = 1
+description = "Explains, in plain words, a trade setup the code already found. It never sets or changes a level."
+system = "You explain trade setups found by code. You never invent prices, levels, probabilities or advice: every number you write must appear in the facts."
+template = '''
+Code has analysed {{ symbol }} and found the setup below. Explain it for the trader in 2 to 4 short, plain sentences:
+1. what the code found (the liquidity sweep, the change of character, the fair value gap, the order block, the zone it reached),
+2. the plan (the entries, the stop, the two targets),
+3. what would cancel it (price reaching the stop before the entries fill).
+If a news hold is active, say that new orders should wait until it ends.
+
+Rules:
+- Use only numbers that appear in FACTS, written exactly as they appear there. Do not add any other price, level, percentage, probability or time.
+- Do not tell the trader to buy or sell, and do not promise any outcome: this is analysis, not advice.
+- No markdown, no emojis, no bullet points.
+
+FACTS (JSON):
+{{ facts }}
+
+Return a JSON object: {"thesis": "your 2 to 4 sentences"}
+'''

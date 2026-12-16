@@ -2,17 +2,13 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from agents.forex_agent.advisor import ForexAdvisor
 from agents.forex_agent.calendar_monitor import CalendarMonitor, EconomicEvent
 from agents.forex_agent.forex_coordinator import ForexCoordinator
-from agents.forex_agent.regime_analyzer import Candle, RegimeAnalyzer
+from agents.forex_agent.regime_analyzer import Candle, RegimeAnalyzer  # noqa: F401
 from agents.forex_agent.risk_guard import RiskGuard
 from orchestrator.telegram_orchestrator import format_forex_card
 from shared.base_agent import AgentStatus
 
-# These tests predate the fail-closed forex changes and fail on main as well.
-# They are rewritten in Phase 3 (forex). strict=True makes CI fail once one
-# starts passing, so the marker can't be forgotten.
 
 
 # ==========================================================
@@ -332,93 +328,134 @@ def test_risk_guard_insufficient_balance_micro_risk():
 
 
 # ==========================================================
-# 4. ForexAdvisor Tests (Gemini Synthesis & Fallback)
+# 4. The full scan: calendar -> candles -> engine -> risk -> explanation
 # ==========================================================
-@pytest.mark.asyncio
-async def test_forex_advisor_agent_lifecycle():
-    advisor = ForexAdvisor()
-    regime_data = {
-        "aligned_trend": "BEARISH",
-        "current_price": 1.2500,
-        "regime_1h": {"atr_14": 0.0025, "trend": "BEARISH"},
-    }
-    calendar_data = {"defensive_hold": True, "hold_reason": "High impact NFP news in 15m."}
+class ScenarioData:
+    """A price source serving the hand-built scenario (tests/forex_scenario.py), per interval."""
 
-    # Runs with offline fallback resilience
-    result = await advisor.run(
-        {
-            "pair": "GBPUSD",
-            "regime_data": regime_data,
-            "calendar_data": calendar_data,
-        }
-    )
-    assert result.status == AgentStatus.SUCCESS
-    briefing = result.data["briefing"]
-    assert "defensive hold" in briefing["thesis"].lower()
+    name = "scenario"
+
+    def __init__(self, candles):
+        self.by_interval = {"5m": candles["5m"], "15m": candles["15m"], "1h": candles["1h"]}
+        self.asked = []
+
+    def candles(self, inst, interval, lookback):
+        self.asked.append(interval)
+        return list(self.by_interval.get(interval, []))
+
+    def last_price(self, symbol):
+        return None
 
 
-# ==========================================================
-# 5. ForexCoordinator Tests (End-to-End Pipeline)
-# ==========================================================
-def _synthetic_candles(pair, interval="1h", range_period="5d", n=120, start=1.0850):
-    """Deterministic uptrend candles so pipeline tests never call Yahoo."""
-    candles = []
-    for i in range(n):
-        o = start + i * 0.0002
-        candles.append(Candle(timestamp=1_789_000_000 + i * 3600, open=o, high=o + 0.0006, low=o - 0.0004, close=o + 0.0002))
-    return candles
+@pytest.fixture
+def scenario_source():
+    from agents.forex_agent import market_data
+    from tests.forex_scenario import world
+
+    market_data.clear_cache()
+    yield ScenarioData(world())
+    market_data.clear_cache()
 
 
 @pytest.mark.asyncio
-async def test_forex_coordinator_defensive_hold_pipeline(monkeypatch):
-    monkeypatch.setattr(RegimeAnalyzer, "fetch_candles", lambda self, pair, interval="1h", range_period="5d": _synthetic_candles(pair, interval, range_period))
-    coordinator = ForexCoordinator()
+async def test_forex_coordinator_approved_pipeline(scenario_source):
+    """Every level comes from the engine; the risk check approves; with no LLM, the code explains."""
+    coordinator = ForexCoordinator(data=scenario_source)
+    result = await coordinator.run({"pair": "XAUUSD", "account_balance": 10000.0, "calendar": {"events": []}})
+    setup = result.data
+    assert setup["trade_action"] == "READY_FOR_HITL_REVIEW", setup["summary_status"]
+    assert setup["market_bias"] == "BULLISH" and setup["setup_status"] == "waiting"
+    assert setup["key_levels"] == {"entry_1_aggressive_fvg": 107.6, "entry_2_extreme_ob": 107.3, "stop_loss": 104.0, "target_1": 111.2, "target_2": 116.5}
+    risk = setup["risk_evaluation"]
+    # gold: $10 a pip per lot, $50 per entry: 36 pips -> 0.13 lots, 33 pips -> 0.15 lots
+    assert risk["is_approved"] and risk["lots_per_entry"] == [0.13, 0.15]
+    assert risk["actual_risk_pct"] <= 1.0 and risk["risk_reward_ratio"] >= 2.0
+    assert setup["explained_by"] == "code" and "107.6" in setup["thesis"]
+    assert sorted(set(scenario_source.asked)) == ["15m", "1h", "5m"]
+
+
+@pytest.mark.asyncio
+async def test_the_llm_only_explains(scenario_source, monkeypatch):
+    from agents.forex_agent import advisor
+
+    prompts = []
+
+    def fake_llm(prompt_text, **kwargs):
+        prompts.append(str(prompt_text))
+        return {"thesis": "Price swept 105.5 and changed character through 110.5; entries 107.6 and 107.3, stop 104.0."}
+
+    monkeypatch.setattr(advisor, "generate_json_with_failover", fake_llm)
+    setup = (await ForexCoordinator(data=scenario_source).run({"pair": "XAUUSD", "calendar": {"events": []}})).data
+    assert setup["explained_by"] == "llm" and setup["thesis"].startswith("Price swept")
+    assert setup["key_levels"]["entry_1_aggressive_fvg"] == 107.6  # the LLM's answer can't touch a level
+    assert '"entry_1_gap_midpoint": 107.6' in prompts[0]
+
+
+@pytest.mark.asyncio
+async def test_no_llm_call_without_a_setup(monkeypatch):
+    from agents.forex_agent import advisor, market_data
+    from tests.forex_scenario import world
+
+    market_data.clear_cache()
+    calls = []
+    monkeypatch.setattr(advisor, "generate_json_with_failover", lambda *a, **k: calls.append(1))
+    flat = world(zones=[])
+    flat["1h"] = flat["1h"][:5]  # no structure on 1h: no direction
+    setup = (await ForexCoordinator(data=ScenarioData(flat)).run({"pair": "XAUUSD", "calendar": {"events": []}})).data
+    assert setup["trade_action"] == "NEUTRAL_STANDBY" and "no break of structure" in setup["no_setup_reason"]
+    assert setup["key_levels"] == {} and calls == []
+    market_data.clear_cache()
+
+
+@pytest.mark.asyncio
+async def test_forex_coordinator_defensive_hold_pipeline(scenario_source):
     ref_time = datetime(2026, 9, 11, 14, 0, tzinfo=timezone.utc)
-    injected_events = [
-        {
-            "title": "US Non-Farm Employment",
-            "country": "USD",
-            "impact": "High",
-            "time_utc": (ref_time + timedelta(minutes=20)).isoformat(),
-        }
-    ]
-
-    result = await coordinator.run(
-        {
-            "pair": "EURUSD",
-            "account_balance": 10000.0,
-            "reference_time": ref_time.isoformat(),
-            "calendar": {"events": injected_events},
-        }
+    events = [{"title": "US Non-Farm Employment", "country": "USD", "impact": "High", "time_utc": (ref_time + timedelta(minutes=20)).isoformat()}]
+    result = await ForexCoordinator(data=scenario_source).run(
+        {"pair": "XAUUSD", "account_balance": 10000.0, "reference_time": ref_time.isoformat(), "calendar": {"events": events}}
     )
-
     assert result.status == AgentStatus.SUCCESS
-    assert result.data["trade_action"] == "DEFENSIVE_HOLD"
-    assert result.data["defensive_hold"] is True
+    setup = result.data
+    assert setup["trade_action"] == "DEFENSIVE_HOLD" and setup["defensive_hold"] is True
+    assert setup["key_levels"]["entry_1_aggressive_fvg"] == 107.6  # the plan is still shown
+    assert setup["explained_by"] == "code" and "news hold" in setup["thesis"]
 
 
-@pytest.mark.xfail(strict=True, reason="Levels still come from the LLM; rewritten in step D4 when code finds them")
 @pytest.mark.asyncio
-async def test_forex_coordinator_approved_pipeline(monkeypatch):
-    monkeypatch.setattr(RegimeAnalyzer, "fetch_candles", lambda self, pair, interval="1h", range_period="5d": _synthetic_candles(pair, interval, range_period))
-    coordinator = ForexCoordinator()
-    ref_time = datetime(2026, 9, 11, 14, 0, tzinfo=timezone.utc)
+async def test_no_candles_means_no_analysis(scenario_source):
+    from agents.forex_agent import market_data
 
-    # Empty calendar (no high-impact news)
-    result = await coordinator.run(
-        {
-            "pair": "EURUSD",
-            "account_balance": 10000.0,
-            "reference_time": ref_time.isoformat(),
-            "calendar": {"events": []},
-        }
-    )
+    market_data.clear_cache()
+    empty = ScenarioData({"5m": [], "15m": [], "1h": []})
+    setup = (await ForexCoordinator(data=empty).run({"pair": "XAUUSD", "calendar": {"events": []}})).data
+    assert setup["trade_action"] == "DATA_UNAVAILABLE" and setup["key_levels"] == {}
 
-    assert result.status == AgentStatus.SUCCESS
-    assert result.data["defensive_hold"] is False
-    assert result.data["risk_evaluation"]["is_approved"] is True
-    assert result.data["risk_evaluation"]["risk_reward_ratio"] >= 2.0
-    assert result.data["risk_evaluation"]["actual_risk_pct"] <= 1.0
+
+@pytest.mark.asyncio
+async def test_unknown_symbol_is_reported():
+    setup = (await ForexCoordinator(data=ScenarioData({"5m": [], "15m": [], "1h": []})).run({"pair": "FOOBAR"})).data
+    assert setup["trade_action"] == "DATA_UNAVAILABLE" and "markets.local.toml" in setup["summary_status"]
+
+
+def test_engine_card_shows_plan_evidence_and_lots():
+    import asyncio
+
+    from agents.forex_agent import market_data
+    from tests.forex_scenario import world
+
+    market_data.clear_cache()
+    setup = asyncio.run(ForexCoordinator(data=ScenarioData(world())).run({"pair": "XAUUSD", "calendar": {"events": []}})).data
+    card, _ = format_forex_card(setup, "id1")
+    for text in ("107.60", "107.30", "104.00", "111.20", "116.50", "0.13 lots", "0.15 lots", "Sweep of `105.50`",
+                 "Change of character through `110.50`", "15m fair value gap", "1:2.62", "written by code", "never places trades"):
+        assert text in card, text
+    market_data.clear_cache()
+
+
+def test_no_setup_card_says_why():
+    card, _ = format_forex_card({"pair": "EURUSD", "trade_action": "NEUTRAL_STANDBY", "no_setup_reason": "timeframes disagree",
+                                 "sessions": {"active_sessions": ["Asian Session"]}}, "id2")
+    assert "No setup:* timeframes disagree" in card and "Entry 1" not in card
 
 
 # ==========================================================
@@ -431,11 +468,11 @@ def test_format_forex_card():
         "market_bias": "BULLISH",
         "current_price": 1.0855,
         "key_levels": {
-            "entry_range": "1.0845 - 1.0865",
-            "entry_price": 1.0855,
+            "entry_1_aggressive_fvg": 1.0855,
+            "entry_2_extreme_ob": None,
             "stop_loss": 1.0815,
-            "target": 1.0955,
-            "invalidation": 1.0815,
+            "target_1": 1.0895,
+            "target_2": 1.0955,
         },
         "risk_evaluation": {
             "is_approved": True,
@@ -550,7 +587,6 @@ async def test_format_forex_card_gold_day_trading():
     assert "CHRONOS GOLD (XAUUSD) DAY TRADE & SCALP ALERT" in card_text
     assert "XAUUSD" in card_text
     assert "2649.0" in card_text and "2662.5" in card_text  # both entries and both targets are shown
-    assert "15M Structure" in card_text
     assert "2650.50" in card_text
     assert "1:2.40" in card_text
 

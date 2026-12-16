@@ -1,20 +1,9 @@
-"""Shape of the trade briefing the forex advisor asks the LLM for."""
+"""Shape of the answer the forex explainer asks the LLM for."""
 
-from typing import Literal
-
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
-class KeyLevels(BaseModel):
-    htf_ob_zone: str = ""
-    entry_1_aggressive_fvg: float = 0.0
-    entry_2_extreme_ob: float = 0.0
-    stop_loss: float = 0.0
-    target_1: float = 0.0
-    target_2: float = 0.0
+class Explanation(BaseModel):
+    """Plain-words explanation of a setup the code found. It holds no levels of its own."""
 
-
-class ForexBriefing(BaseModel):
-    market_bias: Literal["BULLISH", "BEARISH", "NEUTRAL"]
-    key_levels: KeyLevels
-    thesis: str
+    thesis: str = Field(min_length=20, max_length=900)

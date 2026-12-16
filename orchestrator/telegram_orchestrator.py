@@ -556,106 +556,126 @@ async def execute_original_source_search(update, context):
     return MAIN_MENU
 
 
+def _clean(text) -> str:
+    """Text safe inside a Markdown card (no stray entity characters)."""
+    return str(text).replace("*", "").replace("_", " ").replace("`", "'").replace("[", "(").replace("]", ")").strip()
+
+
+def _utc(ts) -> str:
+    from datetime import UTC, datetime
+
+    return datetime.fromtimestamp(int(ts), UTC).strftime("%H:%M UTC") if ts else "?"
+
+
+STATUS_TEXT = {
+    "waiting": "waiting for price to come back to the entries",
+    "entry_1_filled": "entry 1 has been touched",
+    "entries_filled": "both entries have been touched",
+}
+
+
 def format_forex_card(setup: dict, setup_id: str) -> tuple[str, InlineKeyboardMarkup]:
-    """Renders a structured Telegram card for the forex trade setup with action buttons."""
+    """The Telegram card for a scan: the plan and the evidence the code found, or why there is none."""
     pair = setup.get("pair", "XAUUSD")
-    action = setup.get("trade_action", "READY_FOR_HITL_REVIEW")
+    action = setup.get("trade_action", "NEUTRAL_STANDBY")
     bias = setup.get("market_bias", "NEUTRAL")
     is_gold = "XAU" in pair.upper() or "GOLD" in pair.upper()
+    decimals = int(setup.get("decimals", 2 if is_gold else 5))
     try:
         current_price = float(setup.get("current_price") or 0.0)
     except (ValueError, TypeError):
         current_price = 0.0
 
-    key_levels = setup.get("key_levels", {})
-    risk = setup.get("risk_evaluation", {})
-    sessions = setup.get("sessions", {})
-    thesis = setup.get("thesis", "")
-    defensive_hold = setup.get("defensive_hold", False)
-    hold_reason = setup.get("hold_reason", "")
-    regime_15m = setup.get("regime_15m")
+    def fmt(value) -> str:
+        try:
+            return f"{float(value):.{decimals}f}"
+        except (TypeError, ValueError):
+            return "n/a"
 
+    levels = setup.get("key_levels") or {}
+    risk = setup.get("risk_evaluation") or {}
+    sessions = setup.get("sessions") or {}
+    evidence = setup.get("evidence") or {}
     bias_emoji = "🟢" if bias == "BULLISH" else ("🔴" if bias == "BEARISH" else "⚪")
-    try:
-        rr_val = float(risk.get("risk_reward_ratio") or 0.0)
-    except (ValueError, TypeError):
-        rr_val = 0.0
-    is_approved = risk.get("is_approved", False)
-    rr_icon = "✅" if is_approved and rr_val >= 2.0 else "⚠️"
+    header = "🥇 *CHRONOS GOLD (XAUUSD) DAY TRADE & SCALP ALERT*" if is_gold else "💱 *CHRONOS QUANTITATIVE FOREX ALERT*"
 
-    try:
-        risk_pips = float(risk.get("risk_pips") or 0.0)
-        reward_pips = float(risk.get("reward_pips") or 0.0)
-        actual_risk_pct = float(risk.get("actual_risk_pct") or 1.0)
-        actual_risk_dollars = float(risk.get("actual_risk_dollars") or 100.0)
-        recommended_lots = float(risk.get("recommended_lots") or 0.01)
-    except (ValueError, TypeError):
-        risk_pips, reward_pips, actual_risk_pct, actual_risk_dollars, recommended_lots = 0.0, 0.0, 1.0, 100.0, 0.01
+    lines = [
+        header,
+        "━━━━━━━━━━━━━━━━━━━━━━━",
+        f"*Asset:* `{pair}` | *Spot Price:* `{fmt(current_price)}`",
+        f"*Bias:* {bias_emoji} *{bias}* | *Status:* `{action}`",
+    ]
+    if setup.get("defensive_hold"):
+        lines += ["", "⚠️ *DEFENSIVE HOLD ACTIVE*", _clean(setup.get("hold_reason", ""))]
 
-    hold_banner = ""
-    if defensive_hold:
-        clean_hold = str(hold_reason).replace("*", "").replace("_", " ").replace("`", "'").replace("[", "(").replace("]", ")").strip()
-        hold_banner = f"\n⚠️ *DEFENSIVE HOLD ACTIVE*\n{clean_hold}\n"
+    if levels.get("entry_1_aggressive_fvg") is not None:
+        lots = risk.get("lots_per_entry") or []
+        lot_1 = f" ({lots[0]:.2f} lots)" if len(lots) > 0 else ""
+        lot_2 = f" ({lots[1]:.2f} lots)" if len(lots) > 1 else ""
+        try:
+            rr_val = float(risk.get("risk_reward_ratio") or 0.0)
+            rr_1 = float(risk.get("rr_target_1") or 0.0)
+            risk_pips = float(risk.get("risk_pips") or 0.0)
+            reward_pips = float(risk.get("reward_pips") or 0.0)
+            risk_pct = float(risk.get("actual_risk_pct") or 0.0)
+            risk_dollars = float(risk.get("actual_risk_dollars") or 0.0)
+            total_lots = float(risk.get("recommended_lots") or 0.0)
+        except (ValueError, TypeError):
+            rr_val = rr_1 = risk_pips = reward_pips = risk_pct = risk_dollars = total_lots = 0.0
+        rr_icon = "✅" if risk.get("is_approved") else "⚠️"
+        status = STATUS_TEXT.get(setup.get("setup_status") or "", "")
+        lines += ["", f"🎯 *Plan*{f' ({status})' if status else ''}:"]
+        lines.append(f"• *Entry 1 (gap 50%):* `{fmt(levels.get('entry_1_aggressive_fvg'))}`{lot_1}")
+        if levels.get("entry_2_extreme_ob") is not None:
+            lines.append(f"• *Entry 2 (order block 50%):* `{fmt(levels.get('entry_2_extreme_ob'))}`{lot_2}")
+        lines += [
+            f"• *Stop Loss:* `{fmt(levels.get('stop_loss'))}` ({risk_pips:.1f} pips from the average entry)",
+            f"• *Target 1 (1:{rr_1:.1f}):* `{fmt(levels.get('target_1'))}` take half off, stop to break-even",
+            f"• *Target 2 (liquidity):* `{fmt(levels.get('target_2'))}` ({reward_pips:.1f} pips)",
+        ]
+        found = []
+        if evidence.get("sweep"):
+            found.append(f"• Sweep of `{fmt(evidence['sweep']['level'])}` at {_utc(evidence['sweep']['time'])}")
+        if evidence.get("choch"):
+            found.append(f"• Change of character through `{fmt(evidence['choch']['level'])}` at {_utc(evidence['choch']['time'])}")
+        if evidence.get("gap"):
+            found.append(f"• Fair value gap `{fmt(evidence['gap']['bottom'])}`–`{fmt(evidence['gap']['top'])}`")
+        if evidence.get("block"):
+            found.append(f"• Order block `{fmt(evidence['block']['bottom'])}`–`{fmt(evidence['block']['top'])}`")
+        if evidence.get("zone"):
+            z = evidence["zone"]
+            found.append(f"• Reached a {_clean(z['label'])} `{fmt(z['bottom'])}`–`{fmt(z['top'])}`")
+        if found:
+            lines += ["", f"🧩 *What the code found ({_clean(evidence.get('entry_timeframe', ''))}):*", *found]
+        lines += [
+            "",
+            "🛡️ *Risk Guard Constraints:*",
+            f"• *Risk-to-Reward on target 2:* `1:{rr_val:.2f}` {rr_icon} (Min 1:2.0)",
+            f"• *Account Risk:* `{risk_pct:.2f}%` (Max 1.0% | ${risk_dollars:.2f})",
+            f"• *Recommended Sizing:* `{total_lots:.2f} Lots` in total",
+        ]
+        for reason in risk.get("rejection_reasons") or []:
+            lines.append(f"• ❌ {_clean(reason)}")
+    elif setup.get("no_setup_reason"):
+        lines += ["", f"🔍 *No setup:* {_clean(setup['no_setup_reason'])}"]
 
-    active_sessions_list = sessions.get("active_sessions", ["Active"])
-    sessions_str = ", ".join(active_sessions_list) if active_sessions_list else "Off-Hours"
-    liquidity_rating = sessions.get("liquidity_rating", "MODERATE")
-
-    # Sanitize thesis so markdown entities don't break Telegram parsing
-    clean_thesis = str(thesis).replace("*", "").replace("_", " ").replace("`", "'").replace("[", "(").replace("]", ")").strip()
-
-    price_str = f"{current_price:.2f}" if is_gold else f"{current_price:.5f}"
-
-    if is_gold:
-        header = "🥇 *CHRONOS GOLD (XAUUSD) DAY TRADE & SCALP ALERT*"
-        if regime_15m:
-            r_trend = regime_15m.get("trend", "ALIGNED")
-            try:
-                r_rsi = float(regime_15m.get("rsi_14", 50.0))
-                r_atr = float(regime_15m.get("atr_14", 5.0))
-            except (ValueError, TypeError):
-                r_rsi, r_atr = 50.0, 5.0
-            intraday_line = f"⏱️ *15M Structure:* `{r_trend}` (RSI: `{r_rsi:.1f}` | 15M ATR: `${r_atr:.2f}`)\n\n"
-        else:
-            intraday_line = ""
-    else:
-        header = "💱 *CHRONOS QUANTITATIVE FOREX ALERT*"
-        intraday_line = ""
-
-    card = (
-        f"{header}\n"
-        f"━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"*Asset:* `{pair}` | *Spot Price:* `{price_str}`\n"
-        f"*Bias:* {bias_emoji} *{bias}* | *Status:* `{action}`\n"
-        f"{hold_banner}\n"
-        f"🎯 *Key Execution Levels:*\n"
-        f"• *HTF OB Zone:* `{key_levels.get('htf_ob_zone', 'N/A')}`\n"
-        f"• *Entry 1 (50% FVG):* `{key_levels.get('entry_1_aggressive_fvg')}`\n"
-        f"• *Entry 2 (Extreme OB):* `{key_levels.get('entry_2_extreme_ob')}`\n"
-        f"• *Stop Loss:* `{key_levels.get('stop_loss')}` ({risk_pips:.1f} pips)\n"
-        f"• *Target 1 (1:2):* `{key_levels.get('target_1')}` ({reward_pips:.1f} pips)\n"
-        f"• *Target 2 (Runner):* `{key_levels.get('target_2')}`\n\n"
-        f"{intraday_line}"
-        f"🛡️ *Risk Guard Constraints:*\n"
-        f"• *Risk-to-Reward:* `1:{rr_val:.2f}` {rr_icon} (Min 1:2.0)\n"
-        f"• *Account Risk:* `{actual_risk_pct:.2f}%` (Max 1.0% | ${actual_risk_dollars:.2f})\n"
-        f"• *Recommended Sizing:* `{recommended_lots:.2f} Lots`\n\n"
-        f"🏛️ *Market Sessions:* {sessions_str} ({liquidity_rating} Liquidity)\n\n"
-        f"💡 *Institutional Thesis:*\n{clean_thesis}\n"
-        f"━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"_Human-In-The-Loop (HITL) Review Required._"
-    )
+    active = sessions.get("active_sessions") or []
+    lines += ["", f"🏛️ *Market Sessions:* {', '.join(active) or 'Off-Hours'} ({sessions.get('liquidity_rating', 'n/a')} Liquidity)"]
+    if setup.get("strategy"):
+        lines.append(f"📐 *Strategy:* {_clean(setup['strategy'])}")
+    if levels.get("entry_1_aggressive_fvg") is not None and setup.get("thesis"):
+        by = " (written by code)" if setup.get("explained_by") == "code" else ""
+        lines += ["", f"💡 *Institutional Thesis*{by}:", _clean(setup.get("thesis", ""))]
+    lines += ["━━━━━━━━━━━━━━━━━━━━━━━", "_Human-In-The-Loop (HITL) Review Required. Analysis, not advice: Chronos never places trades._"]
 
     keyboard = [
         [
             InlineKeyboardButton("✅ Approve / Log Setup", callback_data=f"forex_approve_{setup_id}"),
             InlineKeyboardButton("🔄 Refresh", callback_data=f"forex_refresh_{pair}"),
         ],
-        [
-            InlineKeyboardButton("❌ Dismiss", callback_data=f"forex_dismiss_{setup_id}"),
-        ],
+        [InlineKeyboardButton("❌ Dismiss", callback_data=f"forex_dismiss_{setup_id}")],
     ]
-    return card, InlineKeyboardMarkup(keyboard)
+    return "\n".join(lines), InlineKeyboardMarkup(keyboard)
 
 
 def _remember_setup(setup: dict) -> str:

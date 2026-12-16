@@ -1,32 +1,56 @@
+"""One market scan: news calendar -> candles -> strategy engine -> risk check -> explanation.
+
+Every level comes from the strategy engine (strategy.py) working on the candles.
+The LLM is called only to explain a setup the code found and the risk check
+approved, outside a news hold; otherwise the code's own words are used. The
+result is a dict for the Telegram card, the journal and the scheduler.
+"""
+
+from __future__ import annotations
+
 import logging
+from datetime import datetime
 from typing import Any
 
-from agents.forex_agent.advisor import ForexAdvisor
+from agents.forex_agent import instruments, market_data, strategy
+from agents.forex_agent.advisor import ForexAdvisor, plain_explanation
 from agents.forex_agent.calendar_monitor import CalendarMonitor
+from agents.forex_agent.market_data import MarketData
 from agents.forex_agent.regime_analyzer import RegimeAnalyzer
 from agents.forex_agent.risk_guard import RiskGuard
 from shared.base_agent import AgentResult, AgentStatus, BaseAgent
 
 logger = logging.getLogger("ForexCoordinator")
 
+READY = "READY_FOR_HITL_REVIEW"
+
 
 class ForexCoordinator(BaseAgent):
-    """Forex Pipeline Master Coordinator.
-
-    Orchestrates the complete quantitative analysis pipeline:
-    1. Macro Gatekeeper (CalendarMonitor): Ingests high-impact news & evaluates DEFENSIVE_HOLD.
-    2. Deterministic State (RegimeAnalyzer): Calculates 1H/4H trend & market sessions.
-    3. Gemini Synthesis (ForexAdvisor): Synthesizes technicals + macro into a structured setup.
-    4. Mathematical Safety (RiskGuard): Strictly enforces 1% account risk & 1:2 R:R constraints.
-    5. Produces standardized AgentResult ready for Human-In-The-Loop (HITL) Telegram card review.
-    """
-
-    def __init__(self, name: str = "ForexCoordinator"):
+    def __init__(self, name: str = "ForexCoordinator", data: MarketData | None = None, config: strategy.StrategyConfig | None = None):
         super().__init__(name=name)
         self.calendar_monitor = CalendarMonitor()
-        self.regime_analyzer = RegimeAnalyzer()
+        self.data = data or market_data.source()
+        self.config = config
         self.advisor = ForexAdvisor()
         self.risk_guard = RiskGuard()
+
+    def _result(self, pair: str, action: str, summary: str, **extra: Any) -> dict[str, Any]:
+        base = {
+            "pair": pair,
+            "trade_action": action,
+            "summary_status": summary,
+            "market_bias": "NEUTRAL",
+            "current_price": None,
+            "key_levels": {},
+            "risk_evaluation": {},
+            "thesis": summary,
+            "explained_by": "code",
+            "evidence": {},
+            "setup_status": None,
+            "no_setup_reason": None,
+        }
+        base.update(extra)
+        return base
 
     async def analyze_market(
         self,
@@ -35,151 +59,100 @@ class ForexCoordinator(BaseAgent):
         reference_time: Any | None = None,
         custom_payload: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Runs the complete 4-step pipeline and produces an institutional trade setup."""
-        pair = "XAUUSD"
         custom_payload = custom_payload or {}
-        mode = "day_trade"
+        cfg = self.config or strategy.load_strategy()
+        try:
+            inst = instruments.lookup(pair)
+        except instruments.UnknownSymbol as e:
+            return self._result(instruments.normalize(pair), "DATA_UNAVAILABLE", f"NO ANALYSIS: {e}")
+        pair = inst.symbol
 
-        # Step 1: Macro Gatekeeper
-        calendar_payload = {
-            "pair": pair,
-            "reference_time": reference_time,
-            **custom_payload.get("calendar", {}),
-        }
-        calendar_res = await self.calendar_monitor.run(calendar_payload)
-        calendar_data = calendar_res.data if calendar_res.is_success else {}
-        defensive_hold = calendar_data.get("defensive_hold", False)
-        hold_reason = calendar_data.get("hold_reason")
-
-        # Step 2: Deterministic Regime Analysis
-        regime_payload = {
-            "pair": pair,
-            "mode": mode,
-            "reference_time": reference_time,
-            **custom_payload.get("regime", {}),
-        }
-        regime_res = await self.regime_analyzer.run(regime_payload)
-        if not regime_res.is_success:
-            # Fail closed: without live prices there is no setup to report.
-            return {
-                "pair": pair,
-                "trade_action": "DATA_UNAVAILABLE",
-                "summary_status": f"NO ANALYSIS: {regime_res.error_message or 'market data unavailable'}",
-                "defensive_hold": defensive_hold,
-                "hold_reason": hold_reason,
-                "market_bias": "NEUTRAL",
-                "current_price": None,
-                "key_levels": {},
-                "risk_evaluation": {},
-                "thesis": "No analysis was run because live market data could not be fetched.",
-                "sessions": {},
-                "regime_15m": None,
-                "regime_1h": {},
-                "regime_4h": {},
-                "high_impact_events": calendar_data.get("high_impact_events", []),
-            }
-        regime_data = regime_res.data
-
-        # Step 3: Advisor Synthesis
-        advisor_payload = {
-            "pair": pair,
-            "calendar_data": calendar_data,
-            "regime_data": regime_data,
-            **custom_payload.get("advisor", {}),
-        }
-        advisor_res = await self.advisor.run(advisor_payload)
-        briefing = advisor_res.data.get("briefing", {}) if advisor_res.is_success else {}
-
-        market_bias = briefing.get("market_bias", "NEUTRAL")
-        key_levels = briefing.get("key_levels", {})
-        thesis = briefing.get("thesis", "No thesis generated.")
-
-        # Fail closed: missing levels mean no setup. Never fill them in with guesses.
-        required = ("entry_1_aggressive_fvg", "stop_loss", "target_1")
-        if any(key_levels.get(k) in (None, "", 0, 0.0) for k in required):
-            market_bias = "NEUTRAL"
-            key_levels = {}
-        entry_1 = float(key_levels.get("entry_1_aggressive_fvg", 0.0))
-        entry_2 = float(key_levels.get("entry_2_extreme_ob", entry_1))
-        stop_loss = float(key_levels.get("stop_loss", 0.0))
-        target_1 = float(key_levels.get("target_1", 0.0))
-        target_2 = float(key_levels.get("target_2", target_1))
-        htf_ob_zone = key_levels.get("htf_ob_zone", "N/A")
-
-        # Use the aggressive entry and target_1 for the risk calculation
-        entry_price = entry_1
-        target_price = target_1
-
-        # Step 4: Mathematical Safety Bounds via RiskGuard
-        direction = "BUY" if market_bias == "BULLISH" else ("SELL" if market_bias == "BEARISH" else "NEUTRAL")
-        risk_res = await self.risk_guard.run(
-            {
-                "pair": pair,
-                "direction": direction,
-                "entry_price": entry_price,
-                "stop_loss": stop_loss,
-                "target_price": target_price,
-                "account_balance": account_balance,
-                "latest_price": self.regime_analyzer.data.last_price,
-            }
+        # 1. News calendar: a hold pauses new orders, but the analysis still shows
+        calendar_res = await self.calendar_monitor.run(
+            {"pair": pair, "reference_time": reference_time, **custom_payload.get("calendar", {})}
         )
-        risk_data = risk_res.data.get("validation", {}) if risk_res.is_success else {}
-        is_risk_approved = risk_data.get("is_approved", False)
-
-        # Pipeline Decision Logic
-        if defensive_hold:
-            trade_action = "DEFENSIVE_HOLD"
-            summary_status = "HOLD: High-impact macro news scheduled within 30 minutes."
-        elif market_bias == "NEUTRAL":
-            trade_action = "NEUTRAL_STANDBY"
-            summary_status = "STANDBY: No validated setup; awaiting directional break."
-        elif not is_risk_approved:
-            trade_action = "REJECTED_BY_RISK_GUARD"
-            reasons = "; ".join(risk_data.get("rejection_reasons", ["Risk bounds violated"]))
-            summary_status = f"REJECTED: {reasons}"
-        else:
-            trade_action = "READY_FOR_HITL_REVIEW"
-            summary_status = "VALIDATED: Setup fulfills 1% risk ceiling and >= 1:2 R:R institutional bounds."
-
-        return {
-            "pair": pair,
-            "trade_action": trade_action,
-            "summary_status": summary_status,
-            "defensive_hold": defensive_hold,
+        calendar = calendar_res.data if calendar_res.is_success else {}
+        hold = bool(calendar.get("defensive_hold"))
+        hold_reason = calendar.get("hold_reason") if hold else None
+        common = {
+            "defensive_hold": hold,
             "hold_reason": hold_reason,
-            "market_bias": market_bias,
-            "current_price": regime_data.get("current_price", entry_price),
-            "key_levels": {
-                "htf_ob_zone": htf_ob_zone,
-                "entry_1_aggressive_fvg": entry_1,
-                "entry_2_extreme_ob": entry_2,
-                "stop_loss": stop_loss,
-                "target_1": target_1,
-                "target_2": target_2,
-            },
-            "risk_evaluation": risk_data,
-            "thesis": thesis,
-            "sessions": regime_data.get("market_sessions", {}),
-            "regime_15m": regime_data.get("regime_15m"),
-            "regime_1h": regime_data.get("regime_1h", {}),
-            "regime_4h": regime_data.get("regime_4h", {}),
-            "high_impact_events": calendar_data.get("high_impact_events", []),
+            "high_impact_events": calendar.get("high_impact_events", []),
+            "sessions": RegimeAnalyzer.identify_market_sessions(
+                datetime.fromisoformat(reference_time) if isinstance(reference_time, str) else reference_time
+            ),
+            "strategy": cfg.name,
         }
+
+        # 2. Candles for every timeframe the strategy uses
+        candles = market_data.fetch_timeframes(self.data, inst, cfg.needed_timeframes())
+        missing = [tf for tf in (cfg.timeframes.entry, cfg.timeframes.bias) if not candles.get(tf)]
+        if missing:
+            return self._result(pair, "DATA_UNAVAILABLE", f"NO ANALYSIS: no live {', '.join(missing)} candles from the price source", **common)
+        price = candles[cfg.timeframes.entry][-1].close
+
+        # 3. The strategy engine
+        found = strategy.evaluate(inst, candles, cfg)
+        if isinstance(found, strategy.NoSetup):
+            bias = (found.bias or "NEUTRAL").upper()
+            action = "DEFENSIVE_HOLD" if hold else "NEUTRAL_STANDBY"
+            summary = f"HOLD: {hold_reason}" if hold else f"STANDBY: {found.reason}"
+            return self._result(pair, action, summary, market_bias=bias, current_price=price,
+                                thesis=f"No setup: {found.reason}.", no_setup_reason=found.reason, **common)
+
+        # 4. Risk check for the plan (split entries, reward to risk on target 2)
+        plan = self.risk_guard.validate_plan(
+            direction="BUY" if found.direction == "bullish" else "SELL",
+            entries=found.entries,
+            stop_loss=found.stop,
+            target_1=found.target_1,
+            target_2=found.target_2,
+            account_balance=account_balance,
+            pair=pair,
+            max_risk_pct=cfg.risk.max_risk_pct,
+            min_final_rr=cfg.risk.min_final_rr,
+            latest_price=self.data.last_price,
+        )
+        risk = plan.to_dict()
+        if hold:
+            action, summary = "DEFENSIVE_HOLD", f"HOLD: {hold_reason}"
+        elif not plan.is_approved:
+            action, summary = "REJECTED_BY_RISK_GUARD", "REJECTED: " + "; ".join(plan.rejection_reasons)
+        else:
+            action, summary = READY, f"VALIDATED: {cfg.name}; 1:{found.final_rr} on target 2, risk {risk['actual_risk_pct']}%"
+
+        # 5. Explanation: the LLM only for a setup you'd act on; the code's words otherwise
+        if action == READY:
+            thesis, by = self.advisor.explain(found, risk, hold_reason)
+        else:
+            thesis, by = plain_explanation(found, hold_reason), "code"
+
+        return self._result(
+            pair, action, summary,
+            market_bias=found.direction.upper(),
+            current_price=price,
+            key_levels={
+                "entry_1_aggressive_fvg": found.entry_1,
+                "entry_2_extreme_ob": found.entry_2,
+                "stop_loss": found.stop,
+                "target_1": found.target_1,
+                "target_2": found.target_2,
+            },
+            risk_evaluation=risk,
+            thesis=thesis,
+            explained_by=by,
+            evidence=found.evidence,
+            setup_status=found.status,
+            decimals=inst.decimals,
+            **common,
+        )
 
     async def execute(self, payload: dict[str, Any] | None = None) -> AgentResult:
         payload = payload or {}
-        pair = "XAUUSD"
-        balance = float(payload.get("account_balance", payload.get("balance", 10000.0)))
-        ref_time = payload.get("reference_time")
-
-        setup_data = await self.analyze_market(
-            pair=pair,
-            account_balance=balance,
-            reference_time=ref_time,
+        setup = await self.analyze_market(
+            pair=payload.get("pair", "XAUUSD"),
+            account_balance=float(payload.get("account_balance", payload.get("balance", 10000.0))),
+            reference_time=payload.get("reference_time"),
             custom_payload=payload,
         )
-
-        return AgentResult(
-            status=AgentStatus.SUCCESS,
-            data=setup_data,
-        )
+        return AgentResult(status=AgentStatus.SUCCESS, data=setup)
