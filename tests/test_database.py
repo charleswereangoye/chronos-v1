@@ -117,7 +117,7 @@ async def test_failed_scan_is_recorded_as_failed(monkeypatch):
 
 def test_trade_idea_approve_logs_once(monkeypatch):
     logged = []
-    monkeypatch.setattr(forex, "record_approved_setup", logged.append)
+    monkeypatch.setattr(forex, "record_approved_setup", lambda setup, idea_id=None: logged.append(setup))
     idea = forex.save_idea({"pair": "XAUUSD"})
     assert forex.approve_idea(idea) == {"pair": "XAUUSD"}
     assert forex.approve_idea(idea) is None  # a second tap does nothing

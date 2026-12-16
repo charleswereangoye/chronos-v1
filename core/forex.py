@@ -6,15 +6,16 @@ same from a menu, a command, a refresh button or the scheduler.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from pydantic import BaseModel, Field
 
-from datetime import UTC, datetime, timedelta
-
 from core import agents, drafts, runs
+from core.db import connect
 from core.runs import Trigger
 
 logger = logging.getLogger(__name__)
@@ -96,8 +97,15 @@ async def _scan(pair: str) -> ScanResult:
 
 
 def save_idea(setup: dict[str, Any]) -> str:
-    """Store a scanned setup as a pending trade idea. Returns its ID for the card's buttons."""
-    return drafts.create("forex", "trade_idea", setup, ttl=IDEA_TTL).id
+    """Store a scanned setup as a pending trade idea. Returns its ID for the card's buttons.
+
+    A setup shown as ready also goes into the journal, so the strategy's record
+    includes every idea, not only the ones the owner took.
+    """
+    idea_id = drafts.create("forex", "trade_idea", setup, ttl=IDEA_TTL).id
+    if setup.get("trade_action") == READY_FOR_REVIEW:
+        _journal_add(idea_id, setup)
+    return idea_id
 
 
 def should_alert(setup: dict[str, Any]) -> bool:
@@ -133,7 +141,7 @@ def approve_idea(idea_id: str, via: str = "telegram") -> dict[str, Any] | None:
     setup = open_idea(idea_id)
     if setup is None:
         return None
-    record_approved_setup(setup)
+    record_approved_setup(setup, idea_id)
     drafts.set_status(idea_id, "approved", via=via)
     return setup
 
@@ -190,6 +198,131 @@ async def calendar_shield(pair: str = DEFAULT_PAIR, max_events: int = 5) -> Shie
     )
 
 
-def record_approved_setup(setup: dict[str, Any]) -> None:
-    """Log a setup the owner approved to the journal."""
-    agents.memory().record_forex_setup(setup)
+def record_approved_setup(setup: dict[str, Any], idea_id: str | None = None) -> None:
+    """Mark a setup the owner approved (took) in the journal."""
+    if idea_id is None:
+        return
+    with connect() as conn:
+        exists = conn.execute("SELECT 1 FROM journal WHERE id = ?", (idea_id,)).fetchone()
+    if not exists and setup.get("key_levels", {}).get("entry_1_aggressive_fvg") is not None:
+        _journal_add(idea_id, setup)
+    with connect() as conn:
+        conn.execute("UPDATE journal SET approved = 1 WHERE id = ?", (idea_id,))
+
+
+# --- the journal ---------------------------------------------------------------------------
+
+LOSSES_PER_DAY = 2  # the author's two-loss circuit breaker
+
+
+def _journal_add(idea_id: str, setup: dict[str, Any]) -> None:
+    levels = setup.get("key_levels") or {}
+    if levels.get("entry_1_aggressive_fvg") is None:
+        return
+    shown = int(datetime.now(UTC).timestamp())
+    with connect() as conn:
+        conn.execute(
+            "INSERT OR IGNORE INTO journal (id, symbol, direction, strategy, entry_1, entry_2, stop, target_1, target_2,"
+            " shown_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                idea_id, setup.get("pair"), str(setup.get("market_bias", "")).lower(), setup.get("strategy"),
+                levels["entry_1_aggressive_fvg"], levels.get("entry_2_extreme_ob"), levels["stop_loss"],
+                levels["target_1"], levels["target_2"], shown, shown + int(IDEA_TTL.total_seconds()),
+            ),
+        )
+
+
+def update_journal(source=None) -> int:
+    """Replay the candles since each open idea was shown. Returns how many ideas closed.
+
+    Uses the same cached 5m candles as the scans, so it adds no download of its own.
+    """
+    from agents.forex_agent import instruments, market_data
+    from agents.forex_agent.journal import replay
+
+    with connect() as conn:
+        rows = [dict(r) for r in conn.execute("SELECT * FROM journal WHERE outcome = 'open'")]
+    if not rows:
+        return 0
+    source = source or market_data.source()
+    closed = 0
+    candles_by_symbol: dict[str, list] = {}
+    for row in rows:
+        symbol = row["symbol"]
+        if symbol not in candles_by_symbol:
+            try:
+                inst = instruments.lookup(symbol)
+            except instruments.UnknownSymbol:
+                candles_by_symbol[symbol] = []
+            else:
+                candles_by_symbol[symbol] = market_data.fetch_timeframes(source, inst, ["5m"]).get("5m", [])
+        after = [c for c in candles_by_symbol[symbol] if c.timestamp > row["shown_at"]]
+        if not after:
+            continue
+        result = replay(row["direction"], row["entry_1"], row["entry_2"], row["stop"], row["target_1"], row["target_2"], after, row["expires_at"])
+        with connect() as conn:
+            conn.execute(
+                "UPDATE journal SET outcome = ?, r = ?, filled = ?, closed_at = ? WHERE id = ?",
+                (result.outcome, result.r, json.dumps(result.filled), result.closed_at, row["id"]),
+            )
+        closed += result.outcome != "open"
+    return closed
+
+
+def losses_today(now: datetime | None = None) -> int:
+    """Approved trades that hit their stop today (UTC)."""
+    now = now or datetime.now(UTC)
+    day_start = int(datetime(now.year, now.month, now.day, tzinfo=UTC).timestamp())
+    with connect() as conn:
+        return conn.execute(
+            "SELECT COUNT(*) FROM journal WHERE approved = 1 AND outcome = 'loss' AND closed_at >= ?", (day_start,)
+        ).fetchone()[0]
+
+
+def circuit_breaker(now: datetime | None = None) -> str | None:
+    """Why alerts are paused for the rest of the day, or None."""
+    losses = losses_today(now)
+    if losses >= LOSSES_PER_DAY:
+        return f"{losses} approved trades hit their stop today: alerts pause until tomorrow (two-loss rule)."
+    return None
+
+
+class JournalSummary(BaseModel):
+    ideas: int = 0
+    trades: int = 0  # ideas whose entries filled and that closed
+    wins: int = 0  # win or partial win
+    losses: int = 0
+    breakeven: int = 0
+    expired_or_missed: int = 0
+    open: int = 0
+    total_r: float = 0.0
+    approved_trades: int = 0
+    approved_r: float = 0.0
+    recent: list[dict[str, Any]] = Field(default_factory=list)
+
+    @property
+    def win_rate(self) -> float | None:
+        return round(100 * self.wins / self.trades, 1) if self.trades else None
+
+
+def journal_summary(limit: int = 100) -> JournalSummary:
+    with connect() as conn:
+        rows = [dict(r) for r in conn.execute("SELECT * FROM journal ORDER BY shown_at DESC LIMIT ?", (limit,))]
+    s = JournalSummary(ideas=len(rows), recent=rows[:5])
+    for r in rows:
+        o = r["outcome"]
+        if o == "open":
+            s.open += 1
+        elif o in ("expired", "missed"):
+            s.expired_or_missed += 1
+        else:
+            s.trades += 1
+            s.total_r += r["r"]
+            s.wins += o in ("win", "partial_win")
+            s.losses += o == "loss"
+            s.breakeven += o == "breakeven"
+            if r["approved"]:
+                s.approved_trades += 1
+                s.approved_r += r["r"]
+    s.total_r, s.approved_r = round(s.total_r, 2), round(s.approved_r, 2)
+    return s

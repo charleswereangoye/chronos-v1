@@ -204,8 +204,6 @@ async def test_approve_message_shows_the_real_levels(monkeypatch):
 
     from orchestrator import telegram_orchestrator as bot
 
-    journal = MagicMock()
-    monkeypatch.setattr(forex_core.agents, "memory", lambda: journal)
     setup = {
         **_ready(),
         "key_levels": {"entry_1_aggressive_fvg": 2650.5, "entry_2_extreme_ob": 2649.0, "stop_loss": 2645.5, "target_1": 2655.5, "target_2": 2662.5},
@@ -223,4 +221,7 @@ async def test_approve_message_shows_the_real_levels(monkeypatch):
     assert "None" not in text
     for value in ("2650.5", "2649.0", "2645.5", "2655.5", "2662.5"):
         assert value in text
-    journal.record_forex_setup.assert_called_once()
+    from core.db import connect
+
+    with connect() as conn:  # approving marks the idea as taken in the journal
+        assert conn.execute("SELECT approved FROM journal WHERE id = ?", (idea,)).fetchone()[0] == 1
