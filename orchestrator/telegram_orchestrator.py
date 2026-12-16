@@ -24,7 +24,7 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from shared.config import DRY_RUN, OWNER_TELEGRAM_ID, TELEGRAM_BOT_TOKEN
 from core import agents
-from core import forex as forex_core
+from core import markets as markets_core
 from core import registry
 from core import social as social_core
 from orchestrator.scheduler import AutonomousScheduler
@@ -170,9 +170,10 @@ TEXT_HASHTAGS = 25
 PHOTO_HASHTAGS = 26
 VIDEO_HASHTAGS = 27
 TAILOR_CV_TEXT = 28
-FOREX_MENU = 29
-FOREX_CUSTOM_PAIR = 30
+MARKETS_MENU = 29
+MARKETS_CUSTOM_PAIR = 30
 CHAT_MENU = 31
+MARKETS_ENTRY_CHECK = 32
 
 # Keyboards
 def main_menu_agents():
@@ -186,7 +187,7 @@ def main_menu_keyboard():
 
 
 def agent_for_choice(text: str):
-    """Map a main-menu choice ("3. 💱 Forex Agent" or "3") to its agent manifest."""
+    """Map a main-menu choice ("3. 📈 Markets Agent" or "3") to its agent manifest."""
     number = text.strip().split(".", 1)[0].strip()
     if not number.isdigit() or number == "0":
         return None
@@ -194,12 +195,51 @@ def agent_for_choice(text: str):
     index = int(number) - 1
     return agents[index] if 0 <= index < len(agents) else None
 
-forex_menu_keyboard = [
+markets_menu_keyboard = [
     ["1. 🥇 Analyze Gold (XAUUSD) — Intraday / Day Trade"],
-    ["2. 🛡️ Macro News & Calendar Shield"],
-    ["3. 📒 Trade Journal"],
+    ["2. 🔎 Analyze Another Symbol"],
+    ["3. ✅ Is My Entry Good?"],
+    ["4. 🛡️ Macro News & Calendar Shield"],
+    ["5. 📒 Trade Journal"],
     ["0. 🔙 Back to Main Menu"],
 ]
+
+ENTRY_HELP = (
+    "Send your trade like this:\n`XAUUSD buy 2650 sl 2645 tp 2665`\n"
+    "(symbol, buy or sell, entry, stop, and optionally the target). Send 0 to go back."
+)
+
+
+def format_entry_check(check) -> str:
+    if not check.ok:
+        return f"❌ {check.error}"
+    lines = [f"✅ *ENTRY CHECK: {check.symbol}*", "━━━━━━━━━━━━━━━━━━━━━━━", f"*Verdict:* {check.verdict}", ""]
+    lines += check.points
+    lines += ["", "_Analysis, not advice: Chronos never places trades._"]
+    return "\n".join(lines)
+
+
+async def check_entry_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """/check_entry XAUUSD buy 2650 sl 2645 tp 2665"""
+    text = " ".join(context.args or [])
+    if not text:
+        await safe_reply(update.message, ENTRY_HELP, parse_mode="Markdown")
+        return
+    await safe_reply(update.message, "⏳ Checking your entry against a fresh scan...")
+    check = await markets_core.check_entry(text)
+    await safe_reply(update.message, format_entry_check(check), parse_mode="Markdown")
+
+
+async def receive_entry_check(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    text = update.message.text.strip()
+    reply_markup = ReplyKeyboardMarkup(markets_menu_keyboard, resize_keyboard=True)
+    if text.startswith("0") or "back" in text.lower() or "cancel" in text.lower():
+        await safe_reply(update.message, "Returned to the Markets menu.", reply_markup=reply_markup)
+        return MARKETS_MENU
+    await safe_reply(update.message, "⏳ Checking your entry against a fresh scan...")
+    check = await markets_core.check_entry(text)
+    await safe_reply(update.message, format_entry_check(check), reply_markup=reply_markup, parse_mode="Markdown")
+    return MARKETS_MENU
 
 
 def format_journal(summary) -> str:
@@ -227,10 +267,10 @@ def format_journal(summary) -> str:
 async def journal_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """/journal: the trade journal."""
     try:
-        forex_core.update_journal()
+        markets_core.update_journal()
     except Exception as e:  # show what we have even if the price source is down
         logger.warning(f"Journal update failed: {e}")
-    await safe_reply(update.message, format_journal(forex_core.journal_summary()), parse_mode="Markdown")
+    await safe_reply(update.message, format_journal(markets_core.journal_summary()), parse_mode="Markdown")
 
 job_seeking_menu_keyboard = [
     ["1. 🎨 Tailor CV & Cover Letter (from URL)"],
@@ -606,7 +646,7 @@ STATUS_TEXT = {
 }
 
 
-def format_forex_card(setup: dict, setup_id: str) -> tuple[str, InlineKeyboardMarkup]:
+def format_markets_card(setup: dict, setup_id: str) -> tuple[str, InlineKeyboardMarkup]:
     """The Telegram card for a scan: the plan and the evidence the code found, or why there is none."""
     pair = setup.get("pair", "XAUUSD")
     action = setup.get("trade_action", "NEUTRAL_STANDBY")
@@ -629,7 +669,7 @@ def format_forex_card(setup: dict, setup_id: str) -> tuple[str, InlineKeyboardMa
     sessions = setup.get("sessions") or {}
     evidence = setup.get("evidence") or {}
     bias_emoji = "🟢" if bias == "BULLISH" else ("🔴" if bias == "BEARISH" else "⚪")
-    header = "🥇 *CHRONOS GOLD (XAUUSD) DAY TRADE & SCALP ALERT*" if is_gold else "💱 *CHRONOS QUANTITATIVE FOREX ALERT*"
+    header = "🥇 *CHRONOS GOLD (XAUUSD) DAY TRADE & SCALP ALERT*" if is_gold else "📈 *CHRONOS MARKETS ALERT*"
 
     lines = [
         header,
@@ -702,47 +742,47 @@ def format_forex_card(setup: dict, setup_id: str) -> tuple[str, InlineKeyboardMa
 
     keyboard = [
         [
-            InlineKeyboardButton("✅ Approve / Log Setup", callback_data=f"forex_approve_{setup_id}"),
-            InlineKeyboardButton("🔄 Refresh", callback_data=f"forex_refresh_{pair}"),
+            InlineKeyboardButton("✅ Approve / Log Setup", callback_data=f"markets_approve_{setup_id}"),
+            InlineKeyboardButton("🔄 Refresh", callback_data=f"markets_refresh_{pair}"),
         ],
-        [InlineKeyboardButton("❌ Dismiss", callback_data=f"forex_dismiss_{setup_id}")],
+        [InlineKeyboardButton("❌ Dismiss", callback_data=f"markets_dismiss_{setup_id}")],
     ]
     return "\n".join(lines), InlineKeyboardMarkup(keyboard)
 
 
 def _remember_setup(setup: dict) -> str:
     """Store a setup as a trade idea so its Approve/Dismiss buttons work, even after a restart."""
-    return forex_core.save_idea(setup)
+    return markets_core.save_idea(setup)
 
 
-async def run_forex_analysis(update: Update, context: ContextTypes.DEFAULT_TYPE, pair: str):
-    """Executes the full quantitative Forex pipeline for a specified pair."""
-    pair = forex_core.normalize_pair(pair)
-    if forex_core.is_gold(pair):
+async def run_markets_analysis(update: Update, context: ContextTypes.DEFAULT_TYPE, pair: str):
+    """Runs a full market scan for one symbol and sends its card."""
+    pair = markets_core.normalize_pair(pair)
+    if markets_core.is_gold(pair):
         msg = "⏳ Running quantitative analysis for *Gold (XAUUSD)*...\n_Scanning 4H/1H/30m/15m Order Blocks, 5m Market Structure (ChoCh/FVG), and Risk-to-Reward Ratio..._"
     else:
         msg = f"⏳ Running quantitative market check for *{pair}*...\n_Analyzing Multi-Timeframe Candles, High-Impact Macro Shield, and Institutional Liquidity..._"
 
     await safe_reply(update.message, msg)
-    result = await forex_core.scan(pair)
+    result = await markets_core.scan(pair)
     if result.ok:
         setup_id = _remember_setup(result.setup)
-        card_text, reply_markup = format_forex_card(result.setup, setup_id)
+        card_text, reply_markup = format_markets_card(result.setup, setup_id)
         await safe_reply(update.message, card_text, reply_markup=reply_markup)
     else:
         await safe_reply(update.message, f"❌ Failed to analyze {pair}: {result.error}")
 
-    reply_markup = ReplyKeyboardMarkup(forex_menu_keyboard, resize_keyboard=True)
+    reply_markup = ReplyKeyboardMarkup(markets_menu_keyboard, resize_keyboard=True)
     await safe_reply(
         update.message,
-        "--- 💱 Forex Agent Menu ---\nSelect an action from the keyboard below:",
+        "--- 📈 Markets Agent Menu ---\nSelect an action from the keyboard below:",
         reply_markup=reply_markup,
     )
-    return FOREX_MENU
+    return MARKETS_MENU
 
 
-async def forex_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Handles selections within the Forex Agent submenu."""
+async def markets_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Handles selections within the Markets Agent menu."""
     text = update.message.text.strip()
 
     if text.startswith("0") or "back" in text.lower():
@@ -757,20 +797,33 @@ async def forex_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE)
         return MAIN_MENU
 
     elif text.startswith("1") or "gold" in text.lower() or "xau" in text.lower():
-        return await run_forex_analysis(update, context, "XAUUSD")
+        return await run_markets_analysis(update, context, "XAUUSD")
 
-    elif text.startswith("3") or "journal" in text.lower():
+    elif text.startswith("2") or "another" in text.lower() or "symbol" in text.lower():
+        await safe_reply(
+            update.message,
+            "Send a symbol, e.g. `EURUSD`, `GBPJPY`, `US500`, `BTC` (any forex pair, or one in config/markets.toml). Send 0 to go back.",
+            reply_markup=ReplyKeyboardMarkup([["0. 🔙 Back to Markets Menu"]], resize_keyboard=True),
+            parse_mode="Markdown",
+        )
+        return MARKETS_CUSTOM_PAIR
+
+    elif text.startswith("3") or "entry" in text.lower():
+        await safe_reply(update.message, ENTRY_HELP, reply_markup=ReplyKeyboardMarkup([["0. 🔙 Back to Markets Menu"]], resize_keyboard=True), parse_mode="Markdown")
+        return MARKETS_ENTRY_CHECK
+
+    elif text.startswith("5") or "journal" in text.lower():
         await journal_command(update, context)
-        await safe_reply(update.message, "Choose another action:", reply_markup=ReplyKeyboardMarkup(forex_menu_keyboard, resize_keyboard=True))
-        return FOREX_MENU
+        await safe_reply(update.message, "Choose another action:", reply_markup=ReplyKeyboardMarkup(markets_menu_keyboard, resize_keyboard=True))
+        return MARKETS_MENU
 
-    elif text.startswith("2") or "calendar" in text.lower() or "shield" in text.lower():
+    elif text.startswith("4") or "calendar" in text.lower() or "shield" in text.lower():
         await safe_reply(
             update.message,
             "⏳ Ingesting macroeconomic calendar feeds and evaluating news shield for Gold & FX...",
         )
-        report = await forex_core.calendar_shield("XAUUSD")
-        reply_markup = ReplyKeyboardMarkup(forex_menu_keyboard, resize_keyboard=True)
+        report = await markets_core.calendar_shield("XAUUSD")
+        reply_markup = ReplyKeyboardMarkup(markets_menu_keyboard, resize_keyboard=True)
         if report.ok:
             shield_status = "🔴 ACTIVE (Trading Halted)" if report.defensive_hold else "🟢 CLEAR (Normal Execution)"
             report_lines = [
@@ -794,40 +847,40 @@ async def forex_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE)
             await safe_reply(update.message, "\n".join(report_lines), reply_markup=reply_markup)
         else:
             await safe_reply(update.message, f"❌ Failed to fetch calendar: {report.error}", reply_markup=reply_markup)
-        return FOREX_MENU
+        return MARKETS_MENU
 
     else:
-        reply_markup = ReplyKeyboardMarkup(forex_menu_keyboard, resize_keyboard=True)
+        reply_markup = ReplyKeyboardMarkup(markets_menu_keyboard, resize_keyboard=True)
         await safe_reply(
             update.message,
-            "Invalid choice. Please choose from the Forex Agent menu.",
+            "Invalid choice. Please choose from the Markets Agent menu.",
             reply_markup=reply_markup,
         )
-        return FOREX_MENU
+        return MARKETS_MENU
 
 
-async def receive_forex_pair(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def receive_markets_symbol(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Receives custom or selected pair symbol from user and runs analysis."""
     text = update.message.text.strip()
     if text.startswith("0") or "back" in text.lower() or "cancel" in text.lower():
-        reply_markup = ReplyKeyboardMarkup(forex_menu_keyboard, resize_keyboard=True)
-        await safe_reply(update.message, "Returned to Forex menu.", reply_markup=reply_markup)
-        return FOREX_MENU
+        reply_markup = ReplyKeyboardMarkup(markets_menu_keyboard, resize_keyboard=True)
+        await safe_reply(update.message, "Returned to the Markets menu.", reply_markup=reply_markup)
+        return MARKETS_MENU
 
-    return await run_forex_analysis(update, context, text)
+    return await run_markets_analysis(update, context, text)
 
 
 async def check_market_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Handles the /check_market [PAIR] command (defaults to Gold / XAUUSD)."""
-    pair = forex_core.normalize_pair(context.args[0] if context.args else None)
+    pair = markets_core.normalize_pair(context.args[0] if context.args else None)
     await safe_reply(update.message, f"⏳ Running quantitative market check for *{pair}*...")
-    result = await forex_core.scan(pair)
+    result = await markets_core.scan(pair)
     if not result.ok:
         await safe_reply(update.message, f"❌ Failed to analyze market for {pair}: {result.error}")
         return
 
     setup_id = _remember_setup(result.setup)
-    card_text, reply_markup = format_forex_card(result.setup, setup_id)
+    card_text, reply_markup = format_markets_card(result.setup, setup_id)
     await safe_reply(update.message, card_text, reply_markup=reply_markup)
 
 
@@ -855,10 +908,10 @@ async def _enter_jobs(update: Update, context: ContextTypes.DEFAULT_TYPE):
     return JOB_SEEKING_MENU
 
 
-async def _enter_forex(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    reply_markup = ReplyKeyboardMarkup(forex_menu_keyboard, resize_keyboard=True, one_time_keyboard=False)
-    await safe_reply(update.message, "--- 💱 Forex Trading Agent Menu ---\nChoose a quantitative action:", reply_markup=reply_markup)
-    return FOREX_MENU
+async def _enter_markets(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    reply_markup = ReplyKeyboardMarkup(markets_menu_keyboard, resize_keyboard=True, one_time_keyboard=False)
+    await safe_reply(update.message, "--- 📈 Markets Agent Menu ---\nChoose an action:", reply_markup=reply_markup)
+    return MARKETS_MENU
 
 
 async def _enter_chat(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -879,7 +932,7 @@ async def _enter_chat(update: Update, context: ContextTypes.DEFAULT_TYPE):
 AGENT_ENTRIES = {
     "social": _enter_social,
     "jobs": _enter_jobs,
-    "forex": _enter_forex,
+    "markets": _enter_markets,
     "chat": _enter_chat,
 }
 
@@ -1898,6 +1951,8 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
     query = update.callback_query
     await query.answer()
     data = query.data
+    if data.startswith("forex_"):  # buttons on cards sent before the Forex agent became Markets
+        data = "markets_" + data[len("forex_"):]
     
     if data.startswith("xreply_send_"):
         reply_id = data.replace("xreply_send_", "")
@@ -1919,9 +1974,9 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
         social_core.discard_reply(data.replace("xreply_discard_", ""))
         await safe_edit_message_text(query, "🗑️ Reply discarded.")
 
-    elif data.startswith("forex_approve_"):
-        setup_id = data.replace("forex_approve_", "")
-        setup_data = forex_core.approve_idea(setup_id)
+    elif data.startswith("markets_approve_"):
+        setup_id = data.replace("markets_approve_", "")
+        setup_data = markets_core.approve_idea(setup_id)
         if not setup_data:
             await safe_edit_message_text(query, "⚠️ This setup has expired or was already handled. Run `/check_market` to refresh.")
             return
@@ -1945,18 +2000,18 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
         )
         await safe_edit_message_text(query, approved_msg)
 
-    elif data.startswith("forex_dismiss_"):
-        setup_id = data.replace("forex_dismiss_", "")
-        forex_core.dismiss_idea(setup_id)
+    elif data.startswith("markets_dismiss_"):
+        setup_id = data.replace("markets_dismiss_", "")
+        markets_core.dismiss_idea(setup_id)
         await safe_edit_message_text(query, "🚫 *Market setup dismissed.*")
 
-    elif data.startswith("forex_refresh_"):
-        pair = data.replace("forex_refresh_", "")
+    elif data.startswith("markets_refresh_"):
+        pair = data.replace("markets_refresh_", "")
         await safe_edit_message_text(query, f"⏳ Refreshing quantitative market analysis for *{pair}*...")
-        result = await forex_core.scan(pair)
+        result = await markets_core.scan(pair)
         if result.ok:
             new_setup_id = _remember_setup(result.setup)
-            card_text, reply_markup = format_forex_card(result.setup, new_setup_id)
+            card_text, reply_markup = format_markets_card(result.setup, new_setup_id)
             await safe_edit_message_text(query, card_text, reply_markup=reply_markup)
         else:
             await safe_edit_message_text(query, f"❌ Failed to refresh {pair}: {result.error}")
@@ -2015,6 +2070,7 @@ def main():
             CommandHandler("tailor_cv", tailor_cv_command),
             CommandHandler("check_market", check_market_command),
             CommandHandler("journal", journal_command),
+            CommandHandler("check_entry", check_entry_command),
             CommandHandler("drafts", drafts_command),
         ],
         states={
@@ -2095,11 +2151,14 @@ def main():
                     filters.TEXT & ~filters.COMMAND, receive_interview_prep_url
                 )
             ],
-            FOREX_MENU: [
-                MessageHandler(filters.TEXT & ~filters.COMMAND, forex_menu_handler)
+            MARKETS_MENU: [
+                MessageHandler(filters.TEXT & ~filters.COMMAND, markets_menu_handler)
             ],
-            FOREX_CUSTOM_PAIR: [
-                MessageHandler(filters.TEXT & ~filters.COMMAND, receive_forex_pair)
+            MARKETS_CUSTOM_PAIR: [
+                MessageHandler(filters.TEXT & ~filters.COMMAND, receive_markets_symbol)
+            ],
+            MARKETS_ENTRY_CHECK: [
+                MessageHandler(filters.TEXT & ~filters.COMMAND, receive_entry_check)
             ],
             CHAT_MENU: [
                 MessageHandler(filters.ALL & ~filters.COMMAND, chat_menu_handler),
@@ -2112,6 +2171,7 @@ def main():
             CommandHandler("tailor_cv", tailor_cv_command),
             CommandHandler("check_market", check_market_command),
             CommandHandler("journal", journal_command),
+            CommandHandler("check_entry", check_entry_command),
             CommandHandler("drafts", drafts_command),
         ],
         allow_reentry=True,
@@ -2121,6 +2181,7 @@ def main():
     application.add_handler(TypeHandler(Update, owner_only_gate), group=-1)
     application.add_handler(CommandHandler("check_market", check_market_command))
     application.add_handler(CommandHandler("journal", journal_command))
+    application.add_handler(CommandHandler("check_entry", check_entry_command))
     application.add_handler(CallbackQueryHandler(handle_callback_query))
     application.add_handler(conv_handler)
 

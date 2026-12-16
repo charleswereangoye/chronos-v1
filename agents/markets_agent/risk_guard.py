@@ -3,8 +3,8 @@ import math
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
-from agents.forex_agent import instruments
-from agents.forex_agent.instruments import Instrument
+from agents.markets_agent import instruments
+from agents.markets_agent.instruments import Instrument
 from shared.base_agent import AgentResult, AgentStatus, BaseAgent
 
 logger = logging.getLogger("RiskGuard")

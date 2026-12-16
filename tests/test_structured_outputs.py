@@ -11,7 +11,7 @@ from core.llm import config as llm_config
 from core.llm import providers
 from core.llm.providers import Completion
 
-from agents.forex_agent.schemas import Explanation
+from agents.markets_agent.schemas import Explanation
 from agents.job_seeking.schemas import CandidateProfile
 from agents.social_agent.schemas import CriticVerdict, SocialPost
 
@@ -71,7 +71,7 @@ def test_answer_missing_a_field_is_rejected(answers):
 def test_wrong_value_is_rejected(answers):
     answers('{"market_bias": "SIDEWAYS", "key_levels": {}, "thesis": "t"}')
     with pytest.raises(ValueError, match="Explanation"):
-        llm.generate_json("brief", task="forex.advisor", schema=Explanation)
+        llm.generate_json("brief", task="markets.advisor", schema=Explanation)
 
 
 def test_helper_asks_again_after_a_mismatch(answers):
@@ -161,14 +161,14 @@ def test_critic_uses_its_schema(capture):
     assert seen["schema"] is CriticVerdict
 
 
-def test_forex_advisor_uses_its_schema(capture):
-    from agents.forex_agent import advisor
+def test_markets_advisor_uses_its_schema(capture):
+    from agents.markets_agent import advisor
 
-    from agents.forex_agent.strategy import Setup
+    from agents.markets_agent.strategy import Setup
 
     seen = capture(advisor, {"thesis": "A plain explanation of the setup."})
     setup = Setup("XAUUSD", "bullish", 2650.0, None, 2645.0, 2655.0, 2665.0, 3.0, "waiting", {"choch": {"level": 2652.0, "time": 0}})
-    advisor.ForexAdvisor().explain(setup, {})
+    advisor.MarketsAdvisor().explain(setup, {})
     assert seen["schema"] is Explanation
 
 

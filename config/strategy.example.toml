@@ -1,7 +1,7 @@
 # The trading strategy the markets agent checks for, as settings the code applies.
 #
 # This example is the author's: a Smart Money Concepts intraday model (see
-# agents/forex_agent/forex_strategies/my_strategy.md). To use your own, copy this
+# agents/markets_agent/strategies/smc_gold.md). To use your own, copy this
 # file to config/strategy.toml (git-ignored) and change the values, or point
 # CHRONOS_STRATEGY at another file.
 #

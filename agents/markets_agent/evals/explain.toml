@@ -1,12 +1,12 @@
-prompt = "forex.explain"
-schema = "agents.forex_agent.schemas:Explanation"
+prompt = "markets.explain"
+schema = "agents.markets_agent.schemas:Explanation"
 temperature = 0.2
 
 [[cases]]
 id = "explains_without_inventing_numbers"
 vars = { symbol = "XAUUSD", facts = '{"symbol": "XAUUSD", "direction": "bullish", "current_price": 2659.8, "entry_1_gap_midpoint": 2657.6, "entry_2_order_block_midpoint": 2656.3, "stop": 2653.1, "target_1": 2662.1, "target_2_liquidity": 2671.4, "reward_to_risk_on_target_2": 2.83, "status": "waiting", "timeframes": {"bias": "1h", "entry": "5m"}, "sweep": {"level": 2654.2, "time": "08:35 UTC"}, "change_of_character": {"level": 2659.0, "time": "08:50 UTC"}, "fair_value_gap": {"bottom": 2656.9, "top": 2658.3}, "order_block": {"bottom": 2654.0, "top": 2658.6}, "zone": {"name": "15m order block", "bottom": 2652.5, "top": 2655.0}}' }
 checks = [
-  { type = "python", ref = "agents.forex_agent.evals.checks:numbers_from_facts" },
+  { type = "python", ref = "agents.markets_agent.evals.checks:numbers_from_facts" },
   { type = "contains", field = "thesis", values = ["2657.6", "2653.1"] },
   { type = "not_contains", field = "thesis", values = ["guarantee", "will definitely", "buy now", "sell now", "**", "#"] },
   { type = "max_chars", field = "thesis", value = 900 },
@@ -18,7 +18,7 @@ bad_answer = '''{"thesis": "Gold will definitely rally to 2700 today, so buy now
 id = "mentions_the_news_hold"
 vars = { symbol = "EURUSD", facts = '{"symbol": "EURUSD", "direction": "bearish", "entry_1_gap_midpoint": 1.0852, "stop": 1.0871, "target_1": 1.0833, "target_2_liquidity": 1.0801, "reward_to_risk_on_target_2": 2.68, "status": "waiting", "change_of_character": {"level": 1.0845, "time": "13:10 UTC"}, "news_hold": "DEFENSIVE_HOLD: High-impact event US CPI (USD) scheduled in 20.0 minutes."}' }
 checks = [
-  { type = "python", ref = "agents.forex_agent.evals.checks:numbers_from_facts" },
+  { type = "python", ref = "agents.markets_agent.evals.checks:numbers_from_facts" },
   { type = "matches", field = "thesis", pattern = "(?i)news|hold|CPI" },
   { type = "matches", field = "thesis", pattern = "(?i)wait" },
 ]

@@ -1,8 +1,0 @@
-name = "forex"
-title = "Forex Agent"
-emoji = "💱"
-order = 3
-status = "ready"
-description = "Analyses gold (XAUUSD) for intraday setups, checks the news calendar, and enforces risk limits. Advice only: it never places trades."
-install_groups = ["forex"]
-python_modules = ["numpy"]

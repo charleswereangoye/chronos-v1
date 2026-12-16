@@ -3,8 +3,8 @@
 See tests/test_strategy.py for the levels worked out on paper.
 """
 
-from agents.forex_agent.instruments import Instrument
-from agents.forex_agent.market_data import Candle
+from agents.markets_agent.instruments import Instrument
+from agents.markets_agent.market_data import Candle
 
 INST = Instrument(symbol="TEST", kind="metal", data="TEST", quote="USD", pip=0.1, contract=100, decimals=2)
 T5, T15, T1H = 1_800_000_000, 1_799_000_000, 1_780_000_000

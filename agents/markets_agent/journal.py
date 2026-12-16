@@ -19,7 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal
 
-from agents.forex_agent.market_data import Candle
+from agents.markets_agent.market_data import Candle
 
 Outcome = Literal["open", "expired", "missed", "win", "partial_win", "breakeven", "loss"]
 

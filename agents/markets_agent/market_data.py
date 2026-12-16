@@ -18,8 +18,8 @@ from typing import Protocol
 
 import requests
 
-from agents.forex_agent import instruments
-from agents.forex_agent.instruments import Instrument
+from agents.markets_agent import instruments
+from agents.markets_agent.instruments import Instrument
 
 logger = logging.getLogger("MarketData")
 

@@ -2,7 +2,7 @@
 
 Use ``record`` around the work::
 
-    async with runs.record("forex", "scan", trigger="schedule", input={"pair": pair}) as run:
+    async with runs.record("markets", "scan", trigger="schedule", input={"pair": pair}) as run:
         result = await do_scan()
         run.output = {"trade_action": result.trade_action}
 

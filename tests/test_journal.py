@@ -1,7 +1,7 @@
 """Replaying a setup's outcome from later candles (step D6)."""
 
-from agents.forex_agent.journal import replay
-from agents.forex_agent.market_data import Candle
+from agents.markets_agent.journal import replay
+from agents.markets_agent.market_data import Candle
 
 
 def c(i, h, lo):

@@ -4,8 +4,8 @@ import random
 
 import pytest
 
-from agents.forex_agent import detectors as d
-from agents.forex_agent.market_data import Candle
+from agents.markets_agent import detectors as d
+from agents.markets_agent.market_data import Candle
 
 WICK, PIVOT_WICK = 0.2, 0.5
 

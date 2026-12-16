@@ -1,4 +1,4 @@
-"""Forex (gold) use cases: market scan, calendar shield, setup journal.
+"""Markets use cases: market scan, calendar shield, trade journal.
 
 Every client calls these instead of the agents directly, so a scan behaves the
 same from a menu, a command, a refresh button or the scheduler.
@@ -29,21 +29,24 @@ RECENT_MINUTES = 15
 
 
 def account_balance() -> float:
-    """Account size used for position sizing. Set FOREX_ACCOUNT_BALANCE in .env."""
-    raw = os.getenv("FOREX_ACCOUNT_BALANCE", "10000")
+    """Account size used for position sizing: MARKETS_ACCOUNT_BALANCE in .env
+    (FOREX_ACCOUNT_BALANCE, its old name, still works)."""
+    name = "MARKETS_ACCOUNT_BALANCE" if os.getenv("MARKETS_ACCOUNT_BALANCE") else "FOREX_ACCOUNT_BALANCE"
+    raw = os.getenv(name, "10000")
     try:
         value = float(raw)
     except ValueError:
-        raise ValueError(f"FOREX_ACCOUNT_BALANCE must be a number, got {raw!r}") from None
+        raise ValueError(f"{name} must be a number, got {raw!r}") from None
     if value <= 0:
-        raise ValueError("FOREX_ACCOUNT_BALANCE must be positive")
+        raise ValueError(f"{name} must be positive")
     return value
 
 
 def normalize_pair(raw: str | None) -> str:
-    """'xau/usd ' -> 'XAUUSD'. Empty input means gold."""
-    pair = (raw or "").upper().replace("/", "").replace(" ", "").strip()
-    return pair or DEFAULT_PAIR
+    """'xau/usd ', 'gold', 'btc' -> the canonical symbol (aliases from config/markets.toml). Empty means gold."""
+    from agents.markets_agent.instruments import normalize
+
+    return normalize(raw) or DEFAULT_PAIR
 
 
 def is_gold(pair: str) -> bool:
@@ -68,12 +71,12 @@ class ScanResult(BaseModel):
 
 
 async def scan(pair: str | None = DEFAULT_PAIR, *, trigger: Trigger = "telegram") -> ScanResult:
-    """Run the full forex pipeline for one pair. Never raises; failures come back as ok=False.
+    """Run the full market scan for one symbol. Never raises; failures come back as ok=False.
 
     Every scan is recorded as a run.
     """
     pair = normalize_pair(pair)
-    async with runs.record("forex", "scan", trigger=trigger, input={"pair": pair}) as run:
+    async with runs.record("markets", "scan", trigger=trigger, input={"pair": pair}) as run:
         result = await _scan(pair)
         if result.ok:
             run.output = {"trade_action": (result.setup or {}).get("trade_action")}
@@ -84,11 +87,11 @@ async def scan(pair: str | None = DEFAULT_PAIR, *, trigger: Trigger = "telegram"
 
 async def _scan(pair: str) -> ScanResult:
     try:
-        res = await agents.forex().run(
+        res = await agents.markets().run(
             {"pair": pair, "account_balance": account_balance(), "mode": scan_mode(pair)}
         )
     except Exception as exc:  # the agent pipeline is a boundary; report, don't crash the client
-        logger.exception("Forex scan failed for %s", pair)
+        logger.exception("Market scan failed for %s", pair)
         return ScanResult(pair=pair, ok=False, error=str(exc))
 
     if res.is_success and res.data:
@@ -102,7 +105,7 @@ def save_idea(setup: dict[str, Any]) -> str:
     A setup shown as ready also goes into the journal, so the strategy's record
     includes every idea, not only the ones the owner took.
     """
-    idea_id = drafts.create("forex", "trade_idea", setup, ttl=IDEA_TTL).id
+    idea_id = drafts.create("markets", "trade_idea", setup, ttl=IDEA_TTL).id
     if setup.get("trade_action") == READY_FOR_REVIEW:
         _journal_add(idea_id, setup)
     return idea_id
@@ -117,7 +120,7 @@ def should_alert(setup: dict[str, Any]) -> bool:
     if setup.get("trade_action") != READY_FOR_REVIEW:
         return False
     cutoff = datetime.now(UTC) - IDEA_TTL
-    for draft in drafts.list_by_kind("forex", "trade_idea", limit=50):
+    for draft in drafts.list_by_kind("markets", "trade_idea", limit=50):
         if datetime.fromisoformat(draft.created_at) < cutoff:
             break  # newest first: the rest are older
         shown = draft.payload
@@ -237,8 +240,8 @@ def update_journal(source=None) -> int:
 
     Uses the same cached 5m candles as the scans, so it adds no download of its own.
     """
-    from agents.forex_agent import instruments, market_data
-    from agents.forex_agent.journal import replay
+    from agents.markets_agent import instruments, market_data
+    from agents.markets_agent.journal import replay
 
     with connect() as conn:
         rows = [dict(r) for r in conn.execute("SELECT * FROM journal WHERE outcome = 'open'")]
@@ -326,3 +329,136 @@ def journal_summary(limit: int = 100) -> JournalSummary:
                 s.approved_r += r["r"]
     s.total_r, s.approved_r = round(s.total_r, 2), round(s.approved_r, 2)
     return s
+
+
+# --- "is my entry good?" ---------------------------------------------------------------------
+
+class EntryCheck(BaseModel):
+    ok: bool  # False: the check couldn't run (bad input, unknown symbol, no data)
+    symbol: str = ""
+    verdict: str = ""  # one line: what Chronos makes of the trade
+    points: list[str] = Field(default_factory=list)  # each finding, with ✅ ⚠️ ❌
+    lots: float | None = None
+    error: str | None = None
+
+
+def parse_entry(text: str) -> tuple[str, str, float, float, float | None]:
+    """'XAUUSD buy 2650 sl 2645 tp 2665' -> (symbol, BUY|SELL, entry, stop, target or None).
+
+    The order is flexible: a symbol, buy/sell (or long/short), then the entry, the
+    stop and optionally the target. 'sl'/'tp' labels are allowed but not needed.
+    """
+    import re
+
+    words = re.findall(r"[A-Za-z/_\-]+|\d+(?:\.\d+)?", text)
+    direction, symbol, numbers = None, None, []
+    for w in words:
+        lw = w.lower()
+        if lw in ("buy", "long"):
+            direction = "BUY"
+        elif lw in ("sell", "short"):
+            direction = "SELL"
+        elif lw in ("sl", "stop", "tp", "target", "at", "entry", "e"):
+            continue
+        elif re.fullmatch(r"\d+(?:\.\d+)?", w):
+            numbers.append(float(w))
+        elif symbol is None:
+            symbol = w
+    if direction is None or len(numbers) < 2:
+        raise ValueError("Send it like: XAUUSD buy 2650 sl 2645 tp 2665 (the target is optional).")
+    return normalize_pair(symbol), direction, numbers[0], numbers[1], (numbers[2] if len(numbers) > 2 else None)
+
+
+async def check_entry(text: str) -> EntryCheck:
+    """Compare a trade the owner has in mind with what the code finds right now."""
+    from agents.markets_agent import instruments, market_data
+    from agents.markets_agent.risk_guard import RiskGuard
+
+    try:
+        symbol, direction, entry, stop, target = parse_entry(text)
+        inst = instruments.lookup(symbol)
+    except (ValueError, instruments.UnknownSymbol) as e:
+        return EntryCheck(ok=False, error=str(e))
+
+    result = await scan(symbol)
+    if not result.ok or not result.setup or result.setup.get("trade_action") == "DATA_UNAVAILABLE":
+        reason = (result.setup or {}).get("summary_status") if result.setup else result.error
+        return EntryCheck(ok=False, symbol=symbol, error=reason or "no market data")
+    setup = result.setup
+    points: list[str] = []
+    bad = warn = 0
+    bull = direction == "BUY"
+    pip = inst.pip
+
+    # 1. Direction against the code's bias
+    bias = str(setup.get("market_bias", "NEUTRAL")).upper()
+    if bias == "NEUTRAL":
+        warn += 1
+        points.append(f"⚠️ No clear direction from the strategy right now ({setup.get('no_setup_reason') or 'neutral'}).")
+    elif (bias == "BULLISH") == bull:
+        points.append(f"✅ Your {direction.lower()} is with the {bias.lower()} bias.")
+    else:
+        bad += 1
+        points.append(f"❌ Your {direction.lower()} is against the {bias.lower()} bias.")
+
+    # 2. Geometry
+    if (stop >= entry) if bull else (stop <= entry):
+        return EntryCheck(ok=False, symbol=symbol, error=f"For a {direction.lower()}, the stop must be {'below' if bull else 'above'} the entry.")
+    if target is not None and ((target <= entry) if bull else (target >= entry)):
+        return EntryCheck(ok=False, symbol=symbol, error=f"For a {direction.lower()}, the target must be {'above' if bull else 'below'} the entry.")
+
+    # 3. Against the code's own plan, when there is one
+    levels = setup.get("key_levels") or {}
+    code_entry, code_stop = levels.get("entry_1_aggressive_fvg"), levels.get("stop_loss")
+    if code_entry is not None and (bias == "BULLISH") == bull:
+        gap = abs(entry - code_entry) / pip
+        points.append(f"{'✅' if gap <= 10 else '⚠️'} Your entry is {gap:.0f} pips from the code's entry 1 ({code_entry}).")
+        warn += gap > 10
+        tighter = (stop > code_stop) if bull else (stop < code_stop)
+        if tighter:
+            warn += 1
+            points.append(f"⚠️ Your stop is inside the structure: the code puts it beyond the sweep at {code_stop}.")
+        else:
+            points.append(f"✅ Your stop is beyond the structure (the code's stop: {code_stop}).")
+    if target is None and levels.get("target_2") is not None and (bias == "BULLISH") == bull:
+        target = float(levels["target_2"])
+        points.append(f"ℹ️ No target given: using the code's target 2, the nearest liquidity at {target}.")
+
+    # 4. Reward to risk and size
+    lots = None
+    guard = RiskGuard()
+    if target is not None:
+        t1 = entry + (entry - stop) if bull else entry - (stop - entry)
+        far = target if ((target >= t1) if bull else (target <= t1)) else t1
+        plan = guard.validate_plan(direction, [entry], stop, t1, far, account_balance(), symbol,
+                                   latest_price=market_data.source().last_price)
+        rr = abs(target - entry) / abs(entry - stop)
+        if rr + 1e-9 >= 2.0:
+            points.append(f"✅ Reward to risk 1:{rr:.2f} (minimum 1:2).")
+        else:
+            bad += 1
+            points.append(f"❌ Reward to risk only 1:{rr:.2f}; the rule is at least 1:2.")
+        lots = round(plan.lots[0], 3) if plan.lots else None
+    else:
+        sizing = guard.validate_setup(direction, entry, stop, entry + 2 * (entry - stop), account_balance(), symbol,
+                                      latest_price=market_data.source().last_price)
+        lots = sizing.recommended_lots or None
+        warn += 1
+        points.append("⚠️ No target given, and no code target to compare with: reward to risk not checked.")
+    if lots:
+        points.append(f"ℹ️ Size for 1% risk: {lots} lots ({abs(entry - stop) / pip:.0f} pip stop).")
+    else:
+        bad += 1
+        points.append("❌ The stop is too wide for 1% risk even at the smallest lot.")
+
+    # 5. News
+    if setup.get("defensive_hold"):
+        bad += 1
+        points.append(f"❌ News hold: {setup.get('hold_reason')}")
+
+    verdict = (
+        "Against the analysis or the rules: Chronos wouldn't take this." if bad
+        else "Reasonable, with caveats: see the ⚠️ points." if warn
+        else "Lines up with the strategy and the rules."
+    )
+    return EntryCheck(ok=True, symbol=symbol, verdict=verdict, points=points, lots=lots)

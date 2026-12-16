@@ -57,6 +57,6 @@ Brainstorming = "You are a creative sounding board. Test ideas, suggest counter-
 github_include_private = false
 
 [agents]
-# Switch agents off by name: social, jobs, forex, daily_updates, chat.
+# Switch agents off by name: social, jobs, markets, daily_updates, chat.
 # Each agent describes itself in agents/<folder>/agent.toml.
 disabled = []

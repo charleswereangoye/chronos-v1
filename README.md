@@ -48,7 +48,7 @@ graph TD
     
     %% Sub-Agents
     SA["🌐 Media & Social Agent<br/>(Content Synthesis & Publishing)"]
-    FA["📈 Financial & Forex Agent<br/>(Market Regime & Risk Guard)"]
+    FA["📈 Markets Agent<br/>(Strategy Setups, News & Risk Guard)"]
     JA["💼 Job Seeking Agent<br/>(Profile Synthesis & CV Tailoring)"]
     CA["🤖 General AI Chatbot<br/>(Multimodal Voice & Text)"]
 
@@ -103,10 +103,14 @@ An autonomous media synthesis and distribution pipeline (`agents/social_agent/`)
 
 ### 4.3 Analytical & Workflow Agents
 
-#### 4.3.1 Financial & Forex Agent
-A dedicated market monitoring agent for gold (XAU/USD).
-*   **Market Regime Analysis:** Evaluates market conditions and technical indicators using Yahoo Finance data feeds.
-*   **Calendar & Risk Guard:** Tracks economic calendar releases for high-impact news, enforces trading session killzones, and validates risk parameters prior to surfacing setup proposals via the Orchestrator.
+#### 4.3.1 Markets Agent
+A market consultant for forex pairs, gold, indices and crypto. It answers "how does the market look?" and "is my entry good?". **It never places trades.**
+*   **Your strategy, applied by code:** the strategy is a settings file (`config/strategy.example.toml` ships the author's SMC model). Code finds the patterns (swings, break of structure, change of character, fair value gaps, order blocks, liquidity sweeps) and builds every level: entries, stop and targets. The AI only explains a setup in plain words; it never sets a price.
+*   **Risk guard:** 1% account risk at most, split across the entries and sized for each symbol in your account currency (`config/markets.toml`), with at least 1:2 reward to risk on the final target.
+*   **News calendar:** high-impact events for the symbol's currencies pause new orders.
+*   **Session-gated scans:** the scheduler scans only in the strategy's windows (London and New York opens by default) and sends each setup once.
+*   **Journal:** every setup shown, replayed from later candles, with results in R and a two-loss-a-day circuit breaker (`/journal`).
+*   **Commands:** `/check_market SYMBOL`, `/check_entry XAUUSD buy 2650 sl 2645 tp 2665`, `/journal`.
 
 #### 4.3.2 Job Seeking Agent
 An automated career manager that acts as your personal job-seeking proxy.
@@ -115,8 +119,8 @@ An automated career manager that acts as your personal job-seeking proxy.
 *   **Dynamic Formatting:** Generates premium, ATS-friendly PDFs using headless HTML rendering, automatically pulling the target company's brand color (with luminance-safety checks) and naming the files dynamically.
 
 #### 4.3.3 General AI Chatbot Agent
-A deeply integrated, multimodal conversational partner powered by native Gemini File APIs.
-*   **Native Voice Note Processing:** Supports uploading `.ogg`, `.wav`, and `.mp3` voice notes directly from Telegram to Gemini for reasoning, allowing natural, conversational speech without external Speech-to-Text layers.
+A multimodal assistant that goes through the LLM gateway like every other agent.
+*   **Voice notes and photos:** `.ogg`, `.wav`, `.mp3` and `.m4a` voice notes, and JPEG or PNG photos, are sent inline to a provider that can read them (Gemini by default; set `inputs` per provider in `config/llm.toml`).
 *   **Contextual Memory & Personas:** Maintains rolling user memory buffers and injects dynamic bio context (e.g., student background, tech stack, Trajour project, XAUUSD trading rules) into the "Standard" persona.
 *   **Visual Analysis:** Allows direct image uploads for vision-based reasoning.
 
@@ -166,7 +170,7 @@ Edit `config/profile.toml` with your own details. It is git-ignored, so it can't
 
 Private GitHub repositories are left out of prompts unless you set `github_include_private = true` under `[sources]`.
 
-To switch an agent off, list its name under `[agents] disabled` (`social`, `jobs`, `forex`, `daily_updates`, `chat`). It disappears from the Telegram menu.
+To switch an agent off, list its name under `[agents] disabled` (`social`, `jobs`, `markets`, `daily_updates`, `chat`). It disappears from the Telegram menu.
 
 Check your setup before starting the bot. This lists what's ready and what's missing, without printing any keys:
 
@@ -224,7 +228,7 @@ cd chronos-v1
 
 # 2. Install dependencies with uv (https://docs.astral.sh/uv/)
 #    `bot` installs every agent the Telegram bot loads today.
-#    Single agents: --extra forex | jobs | social | media
+#    Single agents: --extra markets | jobs | social | media
 uv sync --extra bot
 
 # 3. Install the headless browser (jobs and social agents)
