@@ -37,7 +37,7 @@ def test_menu_matches_v1_layout_when_all_enabled():
         ["1. 🌐 Social Agent"],
         ["2. 💼 Job Seeking Agent"],
         ["3. 📈 Markets Agent"],
-        ["4. 📅 Daily Updates Agent"],
+        ["4. ☀️ Daily Briefing Agent"],
         ["5. 🤖 General AI Chatbot"],
         ["0. ❌ Exit"],
     ]
@@ -72,11 +72,35 @@ async def test_choosing_markets_opens_its_menu():
     assert state == bot.MARKETS_MENU
 
 
-async def test_planned_agent_explains_itself_and_stays_on_main_menu():
-    update = _update("4. 📅 Daily Updates Agent")
-    state = await bot.main_menu_handler(update, MagicMock())
-    assert state == bot.MAIN_MENU
-    assert "still in production" in update.message.reply_text.call_args.args[0]
+async def test_planned_agent_explains_itself_and_stays_on_main_menu(monkeypatch, tmp_path):
+    import shutil
+
+    for folder in registry.AGENTS_DIR.iterdir():  # the real agents, plus one that isn't built yet
+        if (folder / "agent.toml").is_file():
+            shutil.copytree(folder, tmp_path / folder.name, ignore=shutil.ignore_patterns("__pycache__"))
+    (tmp_path / "weather").mkdir()
+    (tmp_path / "weather" / "agent.toml").write_text('name = "weather"\ntitle = "Weather"\norder = 9\nstatus = "planned"\n')
+    monkeypatch.setattr(registry, "AGENTS_DIR", tmp_path)
+    registry.all_agents.cache_clear()
+    try:
+        update = _update("6")
+        state = await bot.main_menu_handler(update, MagicMock())
+        assert state == bot.MAIN_MENU
+        assert "still in production" in update.message.reply_text.call_args.args[0]
+    finally:
+        registry.all_agents.cache_clear()
+
+
+async def test_choosing_the_briefing_runs_it(monkeypatch):
+    from core import briefing as briefing_core
+
+    async def fake_daily(trigger="telegram"):
+        return "☀️ DAILY BRIEFING test"
+
+    monkeypatch.setattr(briefing_core, "daily", fake_daily)
+    update = _update("4. ☀️ Daily Briefing Agent")
+    assert await bot.main_menu_handler(update, MagicMock()) == bot.MAIN_MENU
+    assert any("DAILY BRIEFING test" in str(c.args[0]) for c in update.message.reply_text.call_args_list)
 
 
 async def test_agent_with_missing_install_says_how_to_install(monkeypatch):

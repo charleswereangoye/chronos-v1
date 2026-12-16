@@ -929,10 +929,26 @@ async def _enter_chat(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 # How each agent opens in Telegram. An agent with a manifest but no entry here
 # (a new plug-in, or one still being built) shows its description instead.
+async def briefing_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """/briefing: today's calendar, email, approvals and markets."""
+    from core import briefing as briefing_core
+
+    await safe_reply(update.message, "⏳ Reading your calendar and inbox...")
+    await safe_reply(update.message, await briefing_core.daily(), parse_mode="Markdown")
+
+
+async def _enter_briefing(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await briefing_command(update, context)
+    reply_markup = ReplyKeyboardMarkup(main_menu_keyboard(), resize_keyboard=True, one_time_keyboard=False)
+    await safe_reply(update.message, "=== Chronos Master Menu ===\nWhich agent do you want to use?", reply_markup=reply_markup)
+    return MAIN_MENU
+
+
 AGENT_ENTRIES = {
     "social": _enter_social,
     "jobs": _enter_jobs,
     "markets": _enter_markets,
+    "daily_updates": _enter_briefing,
     "chat": _enter_chat,
 }
 
@@ -2071,6 +2087,7 @@ def main():
             CommandHandler("check_market", check_market_command),
             CommandHandler("journal", journal_command),
             CommandHandler("check_entry", check_entry_command),
+            CommandHandler("briefing", briefing_command),
             CommandHandler("drafts", drafts_command),
         ],
         states={
@@ -2172,6 +2189,7 @@ def main():
             CommandHandler("check_market", check_market_command),
             CommandHandler("journal", journal_command),
             CommandHandler("check_entry", check_entry_command),
+            CommandHandler("briefing", briefing_command),
             CommandHandler("drafts", drafts_command),
         ],
         allow_reentry=True,
@@ -2182,6 +2200,7 @@ def main():
     application.add_handler(CommandHandler("check_market", check_market_command))
     application.add_handler(CommandHandler("journal", journal_command))
     application.add_handler(CommandHandler("check_entry", check_entry_command))
+    application.add_handler(CommandHandler("briefing", briefing_command))
     application.add_handler(CallbackQueryHandler(handle_callback_query))
     application.add_handler(conv_handler)
 
