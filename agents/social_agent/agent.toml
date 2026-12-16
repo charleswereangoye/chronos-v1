@@ -1,0 +1,14 @@
+name = "social"
+title = "Social Agent"
+emoji = "🌐"
+order = 1
+status = "ready"
+description = "Researches the market, writes meme, news and advice posts, renders images and reels, and publishes to X, Facebook and Instagram after your approval."
+install_groups = ["social", "media"]
+python_modules = ["playwright", "twikit", "PIL", "moviepy", "scipy"]
+
+[env.optional]
+META_PAGE_ACCESS_TOKEN = "publish to Facebook and Instagram"
+FB_PAGE_ID = "publish to Facebook"
+IG_USER_ID = "publish to Instagram"
+X_USERNAME = "read engagement and mentions on X"

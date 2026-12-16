@@ -55,3 +55,8 @@ Brainstorming = "You are a creative sounding board. Test ideas, suggest counter-
 [sources]
 # Private GitHub repository names and descriptions go to the LLM only if true.
 github_include_private = false
+
+[agents]
+# Switch agents off by name: social, jobs, forex, daily_updates, chat.
+# Each agent describes itself in agents/<folder>/agent.toml.
+disabled = []

@@ -1,0 +1,12 @@
+name = "jobs"
+title = "Job Seeking Agent"
+emoji = "💼"
+order = 2
+status = "ready"
+description = "Builds your profile from the profile file, GitHub and LinkedIn, finds matching remote jobs, and writes tailored CV and cover-letter PDFs and interview prep."
+install_groups = ["jobs"]
+python_modules = ["playwright", "bs4", "pypdf", "colorthief", "jinja2"]
+
+[env.optional]
+GITHUB_PAT = "refresh your skills and projects from GitHub"
+LINKEDIN_PROFILE_URL = "refresh your profile from LinkedIn"

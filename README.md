@@ -166,6 +166,16 @@ Edit `config/profile.toml` with your own details. It is git-ignored, so it can't
 
 Private GitHub repositories are left out of prompts unless you set `github_include_private = true` under `[sources]`.
 
+To switch an agent off, list its name under `[agents] disabled` (`social`, `jobs`, `forex`, `daily_updates`, `chat`). It disappears from the Telegram menu.
+
+Check your setup before starting the bot. This lists what's ready and what's missing, without printing any keys:
+
+```bash
+uv run python -m core.doctor
+```
+
+**Adding your own agent:** each agent describes itself in `agents/<folder>/agent.toml` (name, title, order, the install groups, Python modules and `.env` keys it needs). A new folder with an `agent.toml` appears in the menu and in the doctor automatically; it opens in Telegram once it has an entry in `AGENT_ENTRIES` in the orchestrator. Until then it shows its description.
+
 ### 5.4 Local Development Setup
 
 ```bash

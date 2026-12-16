@@ -92,12 +92,18 @@ class Sources(BaseModel):
     github_include_private: bool = False
 
 
+class Agents(BaseModel):
+    # Agent names (from each agents/<folder>/agent.toml) to hide and not run
+    disabled: list[str] = Field(default_factory=list)
+
+
 class Profile(BaseModel):
     owner: Owner
     links: Links = Field(default_factory=Links)
     career: Career = Field(default_factory=Career)
     chat: Chat = Field(default_factory=Chat)
     sources: Sources = Field(default_factory=Sources)
+    agents: Agents = Field(default_factory=Agents)
     is_example: bool = False
 
     def contact(self) -> dict[str, str]:

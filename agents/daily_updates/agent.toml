@@ -1,0 +1,6 @@
+name = "daily_updates"
+title = "Daily Updates Agent"
+emoji = "📅"
+order = 4
+status = "planned"
+description = "Will read your inbox and calendar and send a morning briefing and reminders. Not built yet."
