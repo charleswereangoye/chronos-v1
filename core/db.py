@@ -106,6 +106,13 @@ MIGRATIONS: list[str] = [
     UPDATE runs SET agent = 'markets' WHERE agent = 'forex';
     UPDATE llm_calls SET agent = 'markets', task = 'markets' || substr(task, 6) WHERE agent = 'forex';
     """,
+    # 6: calendar reminders already sent, so none is sent twice
+    """
+    CREATE TABLE reminders_sent (
+        key     TEXT PRIMARY KEY,
+        sent_at TEXT NOT NULL
+    );
+    """,
 ]
 
 _migrated: set[Path] = set()
