@@ -137,6 +137,20 @@ class AutonomousScheduler:
             except Exception as e:
                 logger.error(f"Autonomous scan of {symbol} failed: {e}")
 
+    async def run_reminders(self, now: datetime | None = None):
+        """Send calendar reminders that are due. Off unless REMINDER_MINUTES is set."""
+        if not self.target_chat_id:
+            return
+        from core import briefing as briefing_core
+
+        async def send(text: str) -> None:
+            await self.app.bot.send_message(chat_id=self.target_chat_id, text=text)
+
+        try:
+            await briefing_core.send_due_reminders(send, now)
+        except Exception as e:
+            logger.error(f"Calendar reminders failed: {e}")
+
     async def start_loop(self):
         """Main autonomous background loop running inside Podman."""
         self.running = True
@@ -155,6 +169,9 @@ class AutonomousScheduler:
                 
                 # Market scanner: every 5 minutes, inside the strategy's session windows only
                 await self.run_autonomous_markets_radar()
+
+                # Calendar reminders (only if REMINDER_MINUTES is set)
+                await self.run_reminders()
                 
                 # Run Job Radar every 6 hours
                 if not self.last_job_radar_time or now - self.last_job_radar_time >= timedelta(hours=6):
