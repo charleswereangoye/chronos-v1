@@ -163,9 +163,18 @@ def test_every_test_set_passes_offline():
     assert failed == {}
 
 
-def test_most_prompts_have_a_test_set():
+# Prompts that need inputs a saved text case can't hold, so they have no test set yet
+NO_TEST_SET = {
+    "jobs.profile_build": "needs live LinkedIn and GitHub data",
+    "chat.voice_note": "needs an audio clip",
+    "social.identify_scene": "needs video frames",
+}
+
+
+def test_every_other_prompt_has_a_test_set():
     covered = {s.prompt_id for s in evals.all_sets()}
-    assert len(covered) >= len(prompts.all_prompts()) - 1
+    missing = {p.id for p in prompts.all_prompts()} - covered - NO_TEST_SET.keys()
+    assert missing == set(), "add a test set in agents/<agent>/evals/ (or a reason to NO_TEST_SET)"
 
 
 @pytest.mark.parametrize("check, answer, ok", [

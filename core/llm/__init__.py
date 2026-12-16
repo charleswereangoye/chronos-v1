@@ -27,7 +27,7 @@ from pydantic import BaseModel, ValidationError
 
 from core.db import connect, now
 from core.llm import config as llm_config
-from core.llm.providers import Completion, ProviderError, Request, build
+from core.llm.providers import Completion, Media, ProviderError, Request, Turn, build  # noqa: F401  (Media, Turn: for callers)
 
 logger = logging.getLogger(__name__)
 
@@ -107,6 +107,8 @@ def generate(
     json_mode: bool = False,
     schema: dict | None = None,
     attempts: int = 3,
+    history: list[Turn] | None = None,
+    media: list[Media] | None = None,
 ) -> Completion:
     """Text from the first provider that answers. Raises LLMError if none does.
 
@@ -123,12 +125,20 @@ def generate(
     if limit and usage_today(agent).get(agent, 0) >= limit:
         raise BudgetExceeded(f"{agent} reached its daily limit of {limit} LLM calls (config/llm.toml [budget])")
 
-    req = Request(prompt=str(prompt), system=system, temperature=temperature, json_mode=json_mode, schema=schema)
+    req = Request(
+        prompt=str(prompt), system=system, temperature=temperature, json_mode=json_mode, schema=schema,
+        history=list(history or []), media=list(media or []),
+    )
+    kinds = req.input_kinds()
     errors: list[str] = []
     tried = False
+    skipped_for_input: list[str] = []
     for name in cfg.order_for(task):
         pc = cfg.providers.get(name)
         if pc is None:
+            continue
+        if not pc.accepts(kinds):
+            skipped_for_input.append(name)
             continue
         provider = build(name, pc)
         if not provider.available():
@@ -146,6 +156,12 @@ def generate(
         _log(task, name, completion.model, True, None, started, prompt, completion)
         return completion
 
+    if not tried and skipped_for_input and kinds != {"text"}:
+        needed = ", ".join(sorted(kinds - {"text"}))
+        raise NoProvider(
+            f"No available provider takes {needed} input for {task}: set up Gemini (GEMINI_API_KEY), or add"
+            f" {needed!r} to an available provider's inputs in config/llm.toml."
+        )
     if not tried:
         raise NoProvider(f"No LLM provider configured for {task}. Set GEMINI_API_KEY (or another provider) in .env.")
     raise LLMError(f"All LLM providers failed for {task}: " + " | ".join(errors))

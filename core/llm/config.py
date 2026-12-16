@@ -8,7 +8,7 @@ from functools import cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 CONFIG_PATH = ROOT / "config" / "llm.toml"
@@ -21,6 +21,18 @@ class ProviderConfig(BaseModel):
     api_key_env: str = ""
     model: str = ""
     models: list[str] = Field(default_factory=list)  # gemini: model per key group
+    # What the model can take in besides text: "image", "audio" (audio: gemini only).
+    # A call with an image or a voice note skips providers that can't take it.
+    inputs: list[Literal["text", "image", "audio"]] = Field(default_factory=lambda: ["text"])
+
+    @model_validator(mode="after")
+    def _audio_needs_gemini(self) -> "ProviderConfig":
+        if "audio" in self.inputs and self.type != "gemini":
+            raise ValueError(f"inputs: audio is supported for type 'gemini' only, not {self.type!r}")
+        return self
+
+    def accepts(self, kinds: set[str]) -> bool:
+        return kinds <= set(self.inputs) | {"text"}
 
 
 class Routing(BaseModel):

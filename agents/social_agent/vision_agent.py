@@ -2,9 +2,9 @@ import os
 import base64
 import logging
 import asyncio
-import io
-import PIL.Image
-from shared.config import get_gemini_client_and_model
+
+from core import llm
+from core.prompts import render
 from shared.video_sync import get_video_duration
 
 logger = logging.getLogger("VisionAgent")
@@ -46,7 +46,7 @@ class VisionAgent:
         return base64_frames
 
     async def identify_scene(self, video_path: str) -> str:
-        """Identifies a scene using strictly Google Gemini AI."""
+        """Names the scene in the video, as a YouTube search query, from a few keyframes."""
         logger.info(f"Extracting keyframes for {video_path}...")
         base64_frames = await self.extract_keyframes(video_path, num_frames=4)
         
@@ -54,31 +54,17 @@ class VisionAgent:
             logger.error("Failed to extract keyframes.")
             return ""
 
-        prompt = (
-            "You are an expert in pop culture, movies, and internet memes. "
-            "Look past any text overlays. Identify the exact original movie, TV show, or viral meme scene shown. "
-            "Output ONLY a clean YouTube search query to find the blank, unedited version of this scene "
-            "(e.g., 'Wolf of Wall street chest thump blank template')."
-        )
-
-        logger.info("Attempting primary vision engine: Google Gemini...")
+        logger.info("Asking the LLM gateway to identify the scene...")
         try:
-            client, model = get_gemini_client_and_model()
-            
-            contents = [prompt]
-            for b64 in base64_frames:
-                image_data = base64.b64decode(b64)
-                image = PIL.Image.open(io.BytesIO(image_data))
-                contents.append(image)
-                
-            response = client.models.generate_content(
-                model=model,
-                contents=contents
+            completion = await asyncio.to_thread(  # the call blocks: keep the bot responsive
+                llm.generate,
+                render("social.identify_scene"),
+                task="social.vision_agent",
+                media=[llm.Media(mime="image/jpeg", data=base64.b64decode(b64)) for b64 in base64_frames],
             )
-            
-            search_query = response.text.strip().replace('"', '').replace("'", "")
-            logger.info(f"Gemini identified scene: {search_query}")
-            return search_query
-        except Exception as e:
-            logger.error(f"Gemini processing failed: {e}")
+        except llm.LLMError as e:
+            logger.error(f"Scene identification failed: {e}")
             return ""
+        search_query = completion.text.strip().replace('"', '').replace("'", "")
+        logger.info(f"Identified scene: {search_query}")
+        return search_query

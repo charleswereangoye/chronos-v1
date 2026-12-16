@@ -2,13 +2,23 @@ import asyncio
 import os
 import json
 import logging
-import time
 from typing import Dict, List, Optional
-from google.genai import types
+
+from core import llm
 from core.profile import load_profile
-from shared.config import get_gemini_client_and_model
+from core.prompts import render
 
 logger = logging.getLogger("ChatAgent")
+
+MIME_TYPES = {
+    ".ogg": "audio/ogg",
+    ".mp3": "audio/mp3",
+    ".wav": "audio/wav",
+    ".m4a": "audio/m4a",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+}
 
 class ChatAgent:
     """A general AI chatbot agent with conversational memory and multimodal (voice/image) support."""
@@ -77,103 +87,41 @@ class ChatAgent:
         media_path: Optional[str] = None,
         persona: str = "Standard"
     ) -> str:
-        """Blocking implementation: Gemini upload + generation."""
+        """Blocking implementation: one call through the LLM gateway, with the earlier turns."""
         uid = str(user_id)
-        system_instruction = self.chat_settings.persona(persona)
-        history = self._get_history(uid)
-        
-        # Build contents array
-        contents = []
-        
-        # 1. Add historical context
-        if history:
-            history_text = "Previous conversation context:\n"
-            for msg in history:
-                role = "User" if msg["role"] == "user" else "Assistant"
-                history_text += f"[{role}]: {msg['content']}\n"
-            contents.append(history_text)
-            
-        # 2. Add media (Voice note, image, etc.)
-        client, model_name = get_gemini_client_and_model()
-        uploaded_file = None
-        
+        history = [llm.Turn(role=m["role"], text=m["content"]) for m in self._get_history(uid)]
+
+        media = []
         if media_path and os.path.exists(media_path):
-            try:
-                logger.info(f"Uploading media to Gemini: {media_path}")
-                
-                # Determine explicit mime type to prevent Google GenAI SDK errors
-                mime_type = None
-                if media_path.endswith(".ogg"):
-                    mime_type = "audio/ogg"
-                elif media_path.endswith(".mp3"):
-                    mime_type = "audio/mp3"
-                elif media_path.endswith(".wav"):
-                    mime_type = "audio/wav"
-                elif media_path.endswith(".m4a"):
-                    mime_type = "audio/m4a"
-                elif media_path.endswith(".jpg") or media_path.endswith(".jpeg"):
-                    mime_type = "image/jpeg"
-                elif media_path.endswith(".png"):
-                    mime_type = "image/png"
-                
-                if mime_type:
-                    uploaded_file = client.files.upload(file=media_path, config={'mime_type': mime_type})
-                else:
-                    uploaded_file = client.files.upload(file=media_path)
-                
-                # If it's audio, Gemini might need a few seconds to process it
-                if media_path.endswith((".ogg", ".mp3", ".wav", ".m4a")):
-                    time.sleep(2) # Give Gemini a moment to digest the audio
-                    
-                contents.append(uploaded_file)
-            except Exception as e:
-                logger.error(f"Failed to upload media to Gemini: {e}")
-                return f"❌ Failed to process media file: {str(e)}"
-        
-        # 3. Add the current text message
-        if message:
-            contents.append(message)
-        elif uploaded_file and media_path.endswith((".ogg", ".mp3", ".wav", ".m4a")):
-            contents.append("Please transcribe this voice note and respond to it.")
-        
-        if not contents:
+            mime = MIME_TYPES.get(os.path.splitext(media_path)[1].lower())
+            if not mime:
+                return "❌ I can read photos (JPEG, PNG) and voice notes (OGG, MP3, WAV, M4A) only."
+            with open(media_path, "rb") as f:
+                media.append(llm.Media(mime=mime, data=f.read()))
+
+        is_audio = bool(media) and media[0].kind == "audio"
+        prompt = message or (render("chat.voice_note") if is_audio else "")
+        if not prompt and not media:
             return "No valid input provided."
 
-        # Execute Gemini generation
         try:
-            config = types.GenerateContentConfig(
-                system_instruction=system_instruction,
-                temperature=0.7
+            completion = llm.generate(
+                prompt,
+                task="chat.chat_agent",
+                system=self.chat_settings.persona(persona),
+                temperature=0.7,
+                history=history,
+                media=media,
             )
-            
-            logger.info(f"Generating chat response using {model_name}...")
-            response = client.models.generate_content(
-                model=model_name,
-                contents=contents,
-                config=config
-            )
-            
-            raw_reply = response.text.strip()
-            
-            # Save interaction to memory (don't save the raw audio, just the text)
-            if message:
-                self._add_to_history(uid, "user", message)
-            elif media_path:
-                self._add_to_history(uid, "user", "[Sent an audio/media file]")
-                
-            self._add_to_history(uid, "assistant", raw_reply)
-            
-            # Cleanup uploaded file from Gemini server to save quota
-            if uploaded_file:
-                try:
-                    client.files.delete(name=uploaded_file.name)
-                except Exception as e:
-                    logger.warning(f"Failed to delete uploaded file from Gemini: {e}")
-                    
-            return raw_reply
-
-        except Exception as e:
+        except llm.LLMError as e:
             logger.error(f"Chat generation failed: {e}")
-            return f"❌ AI encountered an error: {str(e)}"
+            return f"❌ AI encountered an error: {e}"
 
-
+        reply = completion.text.strip()
+        # Keep text only in memory: never the photo or audio itself
+        if message:
+            self._add_to_history(uid, "user", message)
+        elif media:
+            self._add_to_history(uid, "user", "[Sent an audio/media file]")
+        self._add_to_history(uid, "assistant", reply)
+        return reply
