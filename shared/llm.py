@@ -2,10 +2,8 @@ import os
 import json
 import logging
 import time
-import random
-from typing import Any, Optional, Dict, Tuple
+from typing import Any, Optional, Dict
 import httpx
-from google import genai
 from google.genai import types
 from shared.config import get_gemini_client_and_model
 

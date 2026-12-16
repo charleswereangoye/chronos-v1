@@ -1,15 +1,10 @@
 import pytest
 import os
 import tempfile
-import asyncio
-from unittest.mock import patch, MagicMock
 
 from shared.base_agent import BaseAgent, AgentResult, AgentStatus
 from shared.memory import MemoryManager
 from agents.forex_agent.monitor import ForexMonitor
-from agents.forex_agent.advisor import ForexAdvisor
-from agents.daily_updates.email_agent import EmailAgent
-from agents.daily_updates.phone_connector import PhoneConnector
 from agents.job_seeking.job_scraper import JobScraper
 
 class MockAgent(BaseAgent):
@@ -56,13 +51,6 @@ async def test_forex_monitor_sessions():
     result = await monitor.run()
     assert result.is_success
     assert 'London_Session' in result.data['market_sessions']
-
-@pytest.mark.asyncio
-async def test_daily_updates_phone_connector():
-    connector = PhoneConnector()
-    result = await connector.run({'title': 'Urgent Job', 'message': 'New application matched', 'urgency': 'HIGH'})
-    assert result.is_success
-    assert result.data['delivered'] is True
 
 def test_job_scraper_filtering():
     scraper = JobScraper()

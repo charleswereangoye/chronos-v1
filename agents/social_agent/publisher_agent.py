@@ -101,7 +101,7 @@ class PublisherAgent:
             # Optional: wait for image to load
             try:
                 await page.wait_for_selector("img", state="attached", timeout=3000)
-            except:
+            except Exception:
                 pass
             await page.screenshot(path=str(output_image_path))
             await browser.close()

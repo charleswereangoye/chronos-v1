@@ -3,7 +3,6 @@ import json
 import asyncio
 import logging
 from datetime import datetime, timedelta
-from typing import Optional
 
 from agents.job_seeking.job_scraper import JobScraper
 from agents.forex_agent.forex_coordinator import ForexCoordinator

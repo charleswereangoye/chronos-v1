@@ -179,7 +179,6 @@ Scraped Text:
         
         company = candidate_data.get("target_company") or "Hiring Team"
         portfolio_url = candidate_data.get("portfolio", "charleswereangoye.dev")
-        skills_str = ", ".join(candidate_data.get("skills", []))
 
         prompt = f"""
 You are Charles Were Angoye, a passionate, pragmatic Full-Stack & Backend Software Engineer writing a cover letter to {company}.

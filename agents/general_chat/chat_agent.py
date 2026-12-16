@@ -3,9 +3,7 @@ import os
 import json
 import logging
 import time
-import re
-from typing import Dict, Any, List, Optional
-from google import genai
+from typing import Dict, List, Optional
 from google.genai import types
 from shared.config import get_gemini_client_and_model
 

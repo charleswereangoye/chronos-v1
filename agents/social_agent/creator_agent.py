@@ -1,4 +1,3 @@
-import json
 import datetime
 from shared.logger import get_logger
 from shared.memory import MemoryManager
@@ -81,5 +80,5 @@ Generate a JSON object with these 3 keys:
         return {
             "image_quote": fallback_quote,
             "x_post_text": f"{fallback_quote} #trading #forexmemes #daytrader #xauusd",
-            "meta_caption": f"Every single time. The market saw my breakeven and took it personally. 💀☕ #daytrading #forex #tradinghumor #retailtrader"
+            "meta_caption": "Every single time. The market saw my breakeven and took it personally. 💀☕ #daytrading #forex #tradinghumor #retailtrader"
         }
