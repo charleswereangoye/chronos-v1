@@ -1,0 +1,35 @@
+# The trading strategy the markets agent checks for, as settings the code applies.
+#
+# This example is the author's: a Smart Money Concepts intraday model (see
+# agents/forex_agent/forex_strategies/my_strategy.md). To use your own, copy this
+# file to config/strategy.toml (git-ignored) and change the values, or point
+# CHRONOS_STRATEGY at another file.
+#
+# Every level (entries, stop, targets) is computed by code from these settings and
+# the detected patterns. The LLM only explains a setup; it never sets a price.
+
+name = "SMC: sweep, CHOCH with displacement, dual entry"
+
+[timeframes]
+bias = "1h"           # direction comes from the latest break of structure here
+confirm = "4h"        # must not disagree with the bias ("" to skip)
+zones = ["15m", "1h"] # where the sweep must happen: an order block or gap from these
+entry = "5m"          # where the trigger (sweep + CHOCH) is found
+
+[trigger]
+require_sweep = true             # a wick through a swing that closes back inside
+require_displacement_gap = true  # the CHOCH's move must leave a fair value gap
+require_zone = true              # the sweep must reach a higher-timeframe order block or gap
+max_age = 36                     # entry candles since the CHOCH (36 x 5m = 3 hours)
+sweep_lookback = 24              # entry candles between the sweep and the CHOCH
+
+[levels]
+# Entry 1 at the gap's 50% level; Entry 2 at the order block's 50% level, if deeper
+entries = "gap_and_block"        # or "gap" or "block"
+stop_buffer_pips = 5             # beyond the sweep's wick, for spread widening
+target_1_rr = 1.0                # target 1 at 1:1 from Entry 1: take half off, move to break-even
+target_2 = "liquidity"           # the nearest untaken swing beyond target 1 (bias timeframe first)
+
+[risk]
+max_risk_pct = 1.0               # of the account, split evenly between the entries
+min_final_rr = 2.0               # reward to risk on target 2, from the average entry

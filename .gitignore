@@ -81,3 +81,4 @@ config/profile.toml
 data/
 config/llm.local.toml
 config/markets.local.toml
+config/strategy.toml

@@ -69,3 +69,14 @@ def _default_markets_config(monkeypatch, tmp_path):
     instruments.config.cache_clear()
     yield
     instruments.config.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def _example_strategy(monkeypatch):
+    """Tests use the shipped example strategy, never the owner's config/strategy.toml."""
+    from agents.forex_agent import strategy
+
+    monkeypatch.setenv("CHRONOS_STRATEGY", str(strategy.EXAMPLE_PATH))
+    strategy.load_strategy.cache_clear()
+    yield
+    strategy.load_strategy.cache_clear()
