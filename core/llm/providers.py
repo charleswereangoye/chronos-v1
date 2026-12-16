@@ -10,9 +10,11 @@ Each provider returns a Completion or raises ProviderError.
 
 from __future__ import annotations
 
+import base64
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Literal
 
 import httpx
 
@@ -36,12 +38,40 @@ class Completion:
 
 
 @dataclass
+class Media:
+    """An image or audio clip sent with the prompt, as raw bytes."""
+
+    mime: str  # e.g. "image/jpeg", "audio/ogg"
+    data: bytes
+
+    @property
+    def kind(self) -> str:
+        return self.mime.split("/", 1)[0]  # "image" or "audio"
+
+    def b64(self) -> str:
+        return base64.b64encode(self.data).decode("ascii")
+
+
+@dataclass
+class Turn:
+    """One earlier message in a conversation."""
+
+    role: Literal["user", "assistant"]
+    text: str
+
+
+@dataclass
 class Request:
     prompt: str
     system: str | None = None
     temperature: float | None = None
     json_mode: bool = False
     schema: dict | None = None  # JSON Schema the answer must follow (implies json_mode)
+    history: list[Turn] = field(default_factory=list)  # earlier turns, oldest first
+    media: list[Media] = field(default_factory=list)  # images or audio for this turn
+
+    def input_kinds(self) -> set[str]:
+        return {"text"} | {m.kind for m in self.media}
 
     def prompt_with_schema(self) -> str:
         """For providers without native schema support: state the schema in the prompt."""
@@ -79,6 +109,21 @@ class GeminiProvider(Provider):
     def available(self) -> bool:
         return bool(self.keys())
 
+    @staticmethod
+    def _contents(req: Request, types):
+        """A plain prompt stays a string; history or media become structured turns."""
+        if not req.history and not req.media:
+            return req.prompt
+        contents = [
+            types.Content(role="user" if t.role == "user" else "model", parts=[types.Part.from_text(text=t.text)])
+            for t in req.history
+        ]
+        parts = [types.Part.from_bytes(data=m.data, mime_type=m.mime) for m in req.media]
+        if req.prompt:
+            parts.append(types.Part.from_text(text=req.prompt))
+        contents.append(types.Content(role="user", parts=parts))
+        return contents
+
     def complete(self, req: Request, attempts: int = 3) -> Completion:
         from google import genai
         from google.genai import types
@@ -99,7 +144,7 @@ class GeminiProvider(Provider):
                     config.response_json_schema = req.schema
                 # Keep a reference: the SDK closes its connection when the client is garbage collected
                 client = genai.Client(api_key=key, http_options=types.HttpOptions(timeout=GEMINI_TIMEOUT_MS))
-                response = client.models.generate_content(model=model, contents=req.prompt, config=config)
+                response = client.models.generate_content(model=model, contents=self._contents(req, types), config=config)
                 usage = getattr(response, "usage_metadata", None)
                 return Completion(
                     text=response.text or "",
@@ -122,9 +167,15 @@ class OpenAICompatibleProvider(Provider):
         return bool(self.config.model and self.config.base_url and has_key)
 
     def complete(self, req: Request) -> Completion:
-        messages = ([{"role": "system", "content": req.system}] if req.system else []) + [
-            {"role": "user", "content": req.prompt_with_schema()}
-        ]
+        messages = [{"role": "system", "content": req.system}] if req.system else []
+        messages += [{"role": t.role, "content": t.text} for t in req.history]
+        if req.media:
+            content: list[dict] = [_audio_unsupported(m) or {"type": "image_url", "image_url": {"url": f"data:{m.mime};base64,{m.b64()}"}} for m in req.media]
+            if req.prompt:
+                content.append({"type": "text", "text": req.prompt_with_schema()})
+            messages.append({"role": "user", "content": content})
+        else:
+            messages.append({"role": "user", "content": req.prompt_with_schema()})
         body: dict = {"model": self.config.model, "messages": messages}
         if req.temperature is not None:
             body["temperature"] = req.temperature
@@ -161,7 +212,18 @@ class AnthropicProvider(Provider):
         prompt = req.prompt_with_schema()
         if req.json_mode or req.schema:
             prompt += "\n\nRespond with a single JSON object and nothing else."
-        body: dict = {"model": self.config.model, "max_tokens": 4096, "messages": [{"role": "user", "content": prompt}]}
+        messages = [{"role": t.role, "content": t.text} for t in req.history]
+        if req.media:
+            content: list[dict] = [
+                _audio_unsupported(m) or {"type": "image", "source": {"type": "base64", "media_type": m.mime, "data": m.b64()}}
+                for m in req.media
+            ]
+            if prompt:
+                content.append({"type": "text", "text": prompt})
+            messages.append({"role": "user", "content": content})
+        else:
+            messages.append({"role": "user", "content": prompt})
+        body: dict = {"model": self.config.model, "max_tokens": 4096, "messages": messages}
         if req.system:
             body["system"] = req.system
         if req.temperature is not None:
@@ -184,6 +246,12 @@ class AnthropicProvider(Provider):
             input_tokens=usage.get("input_tokens"),
             output_tokens=usage.get("output_tokens"),
         )
+
+
+def _audio_unsupported(m: Media) -> None:
+    if m.kind != "image":
+        raise ProviderError(f"this provider type takes images only, not {m.mime}")
+    return None
 
 
 TYPES = {"gemini": GeminiProvider, "openai": OpenAICompatibleProvider, "anthropic": AnthropicProvider}

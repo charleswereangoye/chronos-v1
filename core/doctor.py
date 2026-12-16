@@ -67,6 +67,9 @@ def report() -> tuple[list[str], bool]:
     else:
         order = [n for n in cfg.routing.default if n in ready]
         lines.append(f"         default order: {' -> '.join(order) or 'none of the configured providers'}")
+        for kind, used_for in (("image", "chat photos and meme scene search"), ("audio", "chat voice notes")):
+            if not any(cfg.providers[n].accepts({kind}) for n in ready):
+                lines.append(_line(WARN, f"no ready provider takes {kind} input: {used_for} won't work (Gemini does)"))
     try:
         from core.llm import usage_today
 

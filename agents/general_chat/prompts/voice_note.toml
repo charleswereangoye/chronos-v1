@@ -1,0 +1,5 @@
+version = 1
+description = "Sent with a voice note that came without any text."
+template = '''
+Please transcribe this voice note and respond to it.
+'''
