@@ -4,6 +4,7 @@ import json
 from typing import List, Dict, Any
 from agents.job_seeking.profile_synthesizer import ProfileSynthesizer
 from shared.llm import generate_content_with_failover
+from core.prompts import render
 from core.safety import screen
 
 logger = logging.getLogger("JobScraper")
@@ -191,29 +192,16 @@ class JobScraper:
         projects_list = candidate_data.get("top_projects", [])
         projects_str = ", ".join(projects_list) if isinstance(projects_list, list) else str(projects_list)
 
-        prompt = f"""
-You are an expert technical career advisor matching an engineer's real-time qualifications to open remote positions.
-
-CANDIDATE PROFILE (Live Verified Data):
-- Name: {candidate_data.get('name')}
-- Current Title & Status: {candidate_data.get('title')} ({candidate_data.get('current_status')})
-- Seniority Level: {seniority}
-- Core Skills: {skills_str}
-- Key Projects & Experience: {projects_str}
-- Location: {candidate_data.get('location')}
-
-OPEN REMOTE JOB LISTINGS:
-{json.dumps(all_jobs[:25], indent=2)}
-
-TASK:
-1. Select the TOP 3 to 5 jobs where this candidate has the strongest competitive advantage based strictly on their actual stack ({skills_str}) and current level ({seniority}).
-2. Rank them by Match Quality.
-3. ABSOLUTELY NO em-dashes (—). Use standard hyphens (-) or colons (:).
-4. For each selected match, format with clean Telegram Markdown (use single asterisks for bolding, NO headers like ###):
-   🎯 *[Job Title]* at *[Company]*
-   📊 *Match Score & Level*: (e.g. 92% Match - Junior / Full-Stack)
-   💡 *Why You Fit*: 1-2 punchy sentences explicitly detailing how their skills ({skills_str}) directly solve the role's requirements.
-   🔗 *Direct Apply URL*: [Link]
-"""
+        prompt = render(
+            "jobs.job_match",
+            name=candidate_data.get("name"),
+            title=candidate_data.get("title"),
+            current_status=candidate_data.get("current_status"),
+            seniority=seniority,
+            skills=skills_str,
+            projects=projects_str,
+            location=candidate_data.get("location"),
+            jobs=json.dumps(all_jobs[:25], indent=2),
+        )
         response = generate_content_with_failover(prompt_text=prompt)
         return response.text.strip()

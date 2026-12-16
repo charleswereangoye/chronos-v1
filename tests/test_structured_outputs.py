@@ -106,7 +106,7 @@ def test_gemini_gets_the_schema_natively(monkeypatch):
             return types.SimpleNamespace(text="{}", usage_metadata=None)
 
     class Client:
-        def __init__(self, api_key):
+        def __init__(self, api_key, http_options=None):
             self.models = Models(weakref.ref(self))
 
     monkeypatch.setattr(genai, "Client", Client)

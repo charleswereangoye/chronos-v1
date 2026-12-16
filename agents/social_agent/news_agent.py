@@ -1,5 +1,6 @@
 from shared.logger import get_logger
 from shared.llm import generate_json_with_failover
+from core.prompts import render
 from agents.social_agent.schemas import NewsPost
 
 logger = get_logger("NewsAgent")
@@ -17,23 +18,7 @@ class NewsAgent:
         
         macro_news = research_data.get("macro_news", "No recent news available.")
         
-        prompt = f"""
-        You are a financial news social media manager for a Gold (XAUUSD) and Forex trader.
-        Your goal is to recreate a 'Red Folder' economic calendar alert (similar to Forex Factory or MyFxBook).
-        Given the following latest market news, identify any major high-impact events (e.g., CPI, NFP, FOMC, rate decisions).
-        
-        For the image text, simply state the exact name of the high-impact event (e.g., "Core CPI m/m" or "FOMC Statement") as it would appear on Forex Factory.
-        Also write a caption for the post itself outlining the potential impact on Gold or the USD.
-
-        LATEST NEWS:
-        {macro_news}
-
-        Your response MUST be valid JSON in this exact format:
-        {{
-            "news_content": "The exact short event name (e.g. 'Core CPI m/m', 'Non-Farm Employment Change').",
-            "meta_caption": "The caption for all social media including hashtags. MUST be under 280 characters."
-        }}
-        """
+        prompt = render("social.news", macro_news=macro_news)
 
         fallback = {
             "news_content": "High Impact Market Update",

@@ -1,0 +1,13 @@
+prompt = "social.news"
+schema = "agents.social_agent.schemas:NewsPost"
+
+[[cases]]
+id = "names_the_event_and_keeps_caption_short"
+vars = { macro_news = "US Non-Farm Payrolls came in at 310K against 180K expected; the dollar jumped and gold fell $25." }
+checks = [
+  { type = "max_chars", field = "news_content", value = 60 },
+  { type = "max_chars", field = "meta_caption", value = 280 },
+  { type = "matches", field = "news_content", pattern = "(?i)non-farm|nfp|payroll|employment" },
+]
+sample_answer = '''{"news_content": "Non-Farm Employment Change", "meta_caption": "NFP beat by 130K: a strong dollar keeps pressure on gold. Expect wide spreads around the release. #NFP #XAUUSD #Forex"}'''
+bad_answer = '''{"news_content": "Today the US jobs report showed a very strong number of new jobs added to the economy", "meta_caption": "x"}'''

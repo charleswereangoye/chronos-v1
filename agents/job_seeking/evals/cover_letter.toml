@@ -1,0 +1,30 @@
+prompt = "jobs.cover_letter"
+
+[[cases]]
+id = "letter_is_paragraphs_and_signed"
+vars = { name = "Alex Doe", title = "Software Engineer", company = "Acme Payments", experience = "Backend Developer at Example Corp", projects = "Chronos", portfolio_url = "https://example.com", candidate_data = "{'name': 'Alex Doe', 'skills': ['Python', 'Docker', 'PostgreSQL'], 'experience': [{'role': 'Backend Developer', 'company': 'Example Corp'}], 'projects': [{'name': 'Chronos'}]}", job_description = "Acme Payments is hiring a Backend Engineer (Python) to build payment APIs with PostgreSQL and Docker." }
+checks = [
+  { type = "contains", values = ["Acme", "Best regards", "Alex Doe"] },
+  { type = "not_contains", values = ["—", "delve", "testament", "I am thrilled to apply", "fast-paced world"] },
+  { type = "not_matches", pattern = "(?m)^\\s*([-*•]|\\d+\\.)\\s" },
+  { type = "min_chars", value = 600 },
+]
+sample_answer = """Dear Acme Payments Team,
+
+I would like to apply for the Backend Engineer role. Payments are one of the few places where a small bug costs real money, and that is the kind of engineering I enjoy: careful APIs, clear data and boring, reliable releases.
+
+At Example Corp I work as a Backend Developer on Python services backed by PostgreSQL, shipped in Docker containers. Most of my week is spent designing endpoints, writing migrations and tracking down slow queries, so the stack you describe feels familiar.
+
+Outside work I build Chronos, a multi-agent assistant with a tested gateway for language models and a SQLite store. You can see it and my other code on my portfolio at https://example.com.
+
+I would be glad to talk about how I could help your team.
+
+Best regards,
+Alex Doe"""
+bad_answer = """Dear Hiring Team,
+
+I am thrilled to apply! In today's fast-paced world:
+- I delve into problems
+- My career is a testament to hard work — truly
+
+Thanks"""

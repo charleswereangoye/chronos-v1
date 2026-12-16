@@ -1,0 +1,15 @@
+prompt = "social.creator"
+schema = "agents.social_agent.schemas:SocialPost"
+
+[[cases]]
+id = "meme_post_follows_the_rules"
+vars = { emotional_filter = "EXHAUSTED_DAYTRADER", post_format = "POV_MEME", core_theme = "Staring at a flat Asian session at 3 AM", narrative_angle = "Losing sleep for a 4-pip range", feedback_section = "", current_time = "Tuesday, 03:10 AM", last_caption_start = "Every single time. The" }
+checks = [
+  { type = "max_chars", field = "image_quote", value = 220 },
+  { type = "not_matches", field = "image_quote", pattern = "#|[\\U0001F300-\\U0001FAFF]" },
+  { type = "matches", field = "x_post_text", pattern = "#\\w+" },
+  { type = "not_contains", values = ["tapestry", "embrace the journey", "discipline requires", "in the realm", "master your mind", "the key to success"] },
+  { type = "not_matches", field = "meta_caption", pattern = "(?i)^Every single time\\. The" },
+]
+sample_answer = '''{"image_quote": "Me at 3 AM watching the Asian session move 4 pips like it owes me rent.", "x_post_text": "Me at 3 AM watching the Asian session move 4 pips like it owes me rent. #trading #daytrader #forexmemes", "meta_caption": "Slept 2 hours for a range smaller than my coffee budget. ☕💀 #forex #xauusd #tradinghumor #daytrading"}'''
+bad_answer = '''{"image_quote": "Embrace the journey: discipline requires patience 🙏 #mindset", "x_post_text": "Embrace the journey", "meta_caption": "Every single time. The key to success is patience"}'''

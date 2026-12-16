@@ -1,0 +1,16 @@
+prompt = "jobs.is_job_description"
+temperature = 0.0
+
+[[cases]]
+id = "real_posting_is_yes"
+vars = { text = "Backend Engineer (Python) - Remote. You will build and run our payments APIs. Requirements: 2+ years of Python, PostgreSQL, Docker, experience with REST APIs. Nice to have: Kubernetes. Responsibilities: design services, review code, take part in on-call." }
+checks = [{ type = "equals", value = "YES" }]
+sample_answer = "YES"
+bad_answer = "NO"
+
+[[cases]]
+id = "captcha_page_is_no"
+vars = { text = "Checking your browser before accessing the site. This process is automatic. Please enable JavaScript and cookies. Ray ID: 8a1b2c3d4e." }
+checks = [{ type = "equals", value = "NO" }]
+sample_answer = "NO"
+bad_answer = "YES"

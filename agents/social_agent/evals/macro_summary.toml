@@ -1,0 +1,11 @@
+prompt = "social.macro_summary"
+
+[[cases]]
+id = "summary_is_short_and_on_topic"
+vars = { snippets = "Title: ECB holds rates at 3.5%\nSummary: The central bank kept rates unchanged and signalled cuts later in the year.\n\nTitle: Gold steadies near $2,400\nSummary: Bullion held gains as traders awaited US CPI." }
+checks = [
+  { type = "max_chars", value = 700 },
+  { type = "matches", pattern = "(?i)ecb|gold|rate" },
+]
+sample_answer = "The ECB held rates at 3.5% and hinted at cuts later this year, while gold steadied near $2,400 ahead of US CPI."
+bad_answer = "Here is a detailed report.\n\n" 

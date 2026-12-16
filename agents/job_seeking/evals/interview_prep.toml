@@ -1,0 +1,29 @@
+prompt = "jobs.interview_prep"
+
+[[cases]]
+id = "guide_has_all_four_sections"
+vars = { candidate_data = "{'name': 'Alex Doe', 'skills': ['Python', 'Docker', 'FastAPI'], 'projects': [{'name': 'Chronos'}]}", job_description = "Backend Engineer: build async Python services with FastAPI, Redis caching and Kubernetes." }
+checks = [
+  { type = "contains", values = ["Deep Dive", "STAR", "Reverse", "Pitfall"] },
+  { type = "min_chars", value = 800 },
+]
+sample_answer = """# 🎯 Strategic Interview Brief
+
+### 1. Architectural & Technical Deep Dives (3 Core Questions)
+* **Question**: How would you cache a slow FastAPI endpoint with Redis without serving stale prices?
+* **Key Concept Tested**: Cache invalidation and consistency.
+* **Suggested Candidate Talking Points**: TTLs, write-through on updates, keys per user, metrics on hit rate.
+
+### 2. Behavioral & Leadership Scenarios (3 STAR Questions)
+* **Question**: Tell us about an outage you handled.
+* **STAR Framework Response Strategy**:
+  - **Situation & Task**: The Chronos scheduler stopped posting.
+  - **Action**: Added run records and alerts.
+  - **Result**: Failures now show within minutes.
+
+### 3. High-Impact Reverse-Interview Questions (3 Questions to Ask)
+* How often do you deploy, and what blocks a release?
+
+### 4. Critical Red Flags / Pitfalls to Avoid
+* Claiming Kubernetes production experience you do not have."""
+bad_answer = "Good luck in the interview! Use the STAR method."

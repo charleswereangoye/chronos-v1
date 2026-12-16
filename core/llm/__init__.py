@@ -69,7 +69,8 @@ def _log(task: str, provider: str, model: str, ok: bool, error: str | None, star
         with connect() as conn:
             conn.execute(
                 "INSERT INTO llm_calls (task, agent, provider, model, ok, error, latency_ms, input_chars, output_chars,"
-                " input_tokens, output_tokens, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " input_tokens, output_tokens, created_at, prompt_id, prompt_version)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     task, task.split(".")[0], provider, model, int(ok), (error or "")[:500] or None,
                     int((time.monotonic() - started) * 1000), len(prompt),
@@ -77,6 +78,8 @@ def _log(task: str, provider: str, model: str, ok: bool, error: str | None, star
                     completion.input_tokens if completion else None,
                     completion.output_tokens if completion else None,
                     now(),
+                    getattr(prompt, "prompt_id", None),
+                    getattr(prompt, "version", None),
                 ),
             )
     except Exception as e:  # logging must never break the call
@@ -105,8 +108,14 @@ def generate(
     schema: dict | None = None,
     attempts: int = 3,
 ) -> Completion:
-    """Text from the first provider that answers. Raises LLMError if none does."""
+    """Text from the first provider that answers. Raises LLMError if none does.
+
+    ``prompt`` may be a plain string or a prompt rendered from a file (core.prompts):
+    then its system instruction is used unless ``system`` is given, and its name and
+    version are logged with the call."""
     task = task or infer_task()
+    if system is None:
+        system = getattr(prompt, "system", None)
     agent = task.split(".")[0]
     cfg = llm_config.load()
 
@@ -114,7 +123,7 @@ def generate(
     if limit and usage_today(agent).get(agent, 0) >= limit:
         raise BudgetExceeded(f"{agent} reached its daily limit of {limit} LLM calls (config/llm.toml [budget])")
 
-    req = Request(prompt=prompt, system=system, temperature=temperature, json_mode=json_mode, schema=schema)
+    req = Request(prompt=str(prompt), system=system, temperature=temperature, json_mode=json_mode, schema=schema)
     errors: list[str] = []
     tried = False
     for name in cfg.order_for(task):

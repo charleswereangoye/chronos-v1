@@ -7,6 +7,7 @@ from agents.job_seeking.profile_synthesizer import ProfileSynthesizer
 from agents.job_seeking.html_cleaner import clean_html_to_text
 from core.safety import screen
 from shared.llm import generate_content_with_failover
+from core.prompts import render
 
 logger = logging.getLogger("CoverLetterGenerator")
 
@@ -159,17 +160,7 @@ class CoverLetterGenerator:
 
     def _validate_job_description(self, text: str) -> bool:
         """Uses an LLM to quickly verify if the scraped text is an actual job description."""
-        prompt = f"""
-Analyze the following scraped text from a webpage.
-Determine if it contains a specific, distinct job description (e.g. mentions a specific role, responsibilities, requirements).
-If the text is just a generic company homepage, a list of random jobs, or a security/captcha page, it is invalid.
-
-If it is a valid job description, reply EXACTLY with "YES".
-If it is invalid, reply EXACTLY with "NO".
-
-Scraped Text:
-{text[:2000]}
-"""
+        prompt = render("jobs.is_job_description", text=text[:2000])
         try:
             response = generate_content_with_failover(prompt_text=prompt)
             return "YES" in response.text.strip().upper()
@@ -196,36 +187,17 @@ Scraped Text:
         ) or "the experience in the candidate data"
         projects = ", ".join(p.get("name", "") for p in candidate_data.get("projects", []) if p.get("name")) or "their projects"
 
-        prompt = f"""
-You are {name}, a passionate, pragmatic {title} writing a cover letter to {company}.
-Write an authentic, highly natural human cover letter that reads like it was written by a real, thoughtful software engineer communicating directly with an engineering manager.
-
-CRITICAL INSTRUCTIONS FOR NATURAL HUMAN WRITING:
-1. WRITE IN FLUID, COHESIVE PARAGRAPHS:
-   - Absolutely NO bullet points, NO numbered lists, and NO bold pseudo-headers (e.g. do NOT write 'Data Reliability:', 'System Resilience:', or 'My Technical Approach:').
-   - Keep the flow conversational, confident, and engaging.
-2. SHOW AUTHENTIC CONNECTION & PRACTICAL EXPERIENCE:
-   - State the target position naturally in the opening.
-   - Explain why the company's product or engineering mission genuinely interests you.
-   - Highlight your practical experience from the candidate data ({experience}), citing only what it contains.
-   - Mention your real projects ({projects}) and invite them to explore your live projects and code on your portfolio website ({portfolio_url}).
-3. NO AI CLICHES OR ROBOTIC PHRASES:
-   - Avoid generic phrases like 'I am writing with great enthusiasm', 'I am thrilled to apply', 'delve into', 'testament', or 'in today\\'s fast-paced world'.
-   - Avoid overly academic jargon or corporate memo speak. Speak peer-to-peer.
-4. FORMAT:
-   - Address to 'Dear {company} Team,' or 'Dear Hiring Team,'.
-   - 3 to 4 well-structured paragraphs.
-   - Close with 'Best regards,' followed by '{name}'.
-5. ABSOLUTELY NO em-dashes (—).
-
---- CANDIDATE DATA ---
-{candidate_data}
-
---- TARGET JOB DESCRIPTION ---
-{job_description}
-
-Write the complete natural cover letter text:
-"""
+        prompt = render(
+            "jobs.cover_letter",
+            name=name,
+            title=title,
+            company=company,
+            experience=experience,
+            projects=projects,
+            portfolio_url=portfolio_url,
+            candidate_data=candidate_data,
+            job_description=job_description,
+        )
         response = generate_content_with_failover(prompt_text=prompt)
         return response.text.strip(), candidate_data
 

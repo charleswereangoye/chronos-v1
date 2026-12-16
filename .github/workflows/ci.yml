@@ -37,6 +37,12 @@ jobs:
       - name: Lint
         run: uv run ruff check .
 
+      - name: Prompt versions are locked
+        run: uv run python -m core.prompts check
+
+      - name: Prompt test sets (offline)
+        run: uv run python -m core.evals
+
       - name: Tests
         env:
           DRY_RUN: "true"

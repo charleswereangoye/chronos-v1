@@ -1,0 +1,15 @@
+version = 1
+description = "Decides whether recent news snippets contain a massive breaking market event."
+template = '''
+You are a financial market monitor. Review the following recent news snippets.
+Determine if there is a MASSIVE BREAKING EVENT occurring right now (e.g., unexpected interest rate hike, sudden stock market crash, huge crypto hack, unexpected war escalation).
+Standard daily volatility or regular earnings reports do NOT count as breaking.
+
+News:
+{{ news }}
+
+If there is a breaking event, output a JSON object: {"is_breaking": true, "event_summary": "A 1 sentence summary of the shocking event"}
+If it's just normal market news, output: {"is_breaking": false, "event_summary": ""}
+
+Output ONLY valid JSON.
+'''

@@ -2,6 +2,7 @@ import random
 from shared.logger import get_logger
 from shared.memory import MemoryManager
 from shared.llm import generate_json_with_failover
+from core.prompts import render
 from agents.social_agent.schemas import Strategy
 
 logger = get_logger("StrategistAgent")
@@ -46,26 +47,13 @@ class StrategistAgent:
         ]
         chosen_format = random.choice(meme_formats)
 
-        prompt = f"""
-You are the creative strategist for a viral, meme-first social media brand run by an authentic day trader.
-Your goal is to pick today's comedic angle for a purely MEME-BASED trading post.
-
-Selected Comedic Archetype: {chosen_archetype}
-Selected Meme Format: {chosen_format}
-
-Previous filter used: {last_filter}
-
-Market Context (flavor only, do not make this a serious report):
-{research_data.get('macro_news', 'Normal market volatility') if research_data else 'Normal market volatility'}
-
-Generate a short JSON strategy blueprint with:
-1. "emotional_filter": "{chosen_archetype}"
-2. "post_format": "{chosen_format}"
-3. "core_theme": "A specific hilarious trader scenario (e.g., getting wicked out by 0.5 pips, moving SL to breakeven too early, revenge trading at 3 PM, staring at flat Asian session)."
-4. "narrative_angle": "The punchline or comic angle that makes traders immediately laugh and say 'that's so me'."
-
-Output ONLY valid JSON.
-"""
+        prompt = render(
+            "social.strategist",
+            archetype=chosen_archetype,
+            post_format=chosen_format,
+            last_filter=last_filter,
+            market_context=research_data.get("macro_news", "Normal market volatility") if research_data else "Normal market volatility",
+        )
         fallback = {
             "emotional_filter": chosen_archetype,
             "post_format": chosen_format,

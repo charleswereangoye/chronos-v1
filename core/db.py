@@ -72,6 +72,12 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX llm_calls_by_agent ON llm_calls (agent, created_at);
     """,
+    # 3: which prompt file and version made each LLM call (core/prompts.py)
+    """
+    ALTER TABLE llm_calls ADD COLUMN prompt_id TEXT;
+    ALTER TABLE llm_calls ADD COLUMN prompt_version INTEGER;
+    CREATE INDEX llm_calls_by_prompt ON llm_calls (prompt_id, prompt_version);
+    """,
 ]
 
 _migrated: set[Path] = set()

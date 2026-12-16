@@ -1,0 +1,21 @@
+prompt = "jobs.job_match"
+
+[[cases]]
+id = "matches_use_telegram_format"
+vars = { name = "Alex Doe", title = "Software Engineer", current_status = "employed", seniority = "junior", skills = "Python, Docker, PostgreSQL", projects = "Chronos", location = "Remote", jobs = '[{"source": "Remotive", "title": "Junior Python Developer", "company": "Acme", "url": "https://example.com/jobs/1", "tags": ["python"], "description": "Build APIs in Python and PostgreSQL."}, {"source": "Jobicy", "title": "Backend Engineer", "company": "Globex", "url": "https://example.com/jobs/2", "tags": ["docker"], "description": "Python services in Docker."}, {"source": "RemoteOK", "title": "iOS Engineer", "company": "Initech", "url": "https://example.com/jobs/3", "tags": ["swift"], "description": "Swift and SwiftUI."}]' }
+checks = [
+  { type = "contains", values = ["Acme", "https://example.com/jobs/1"] },
+  { type = "not_contains", values = ["—", "###"] },
+  { type = "matches", pattern = "\\*[^*\\n]+\\*" },
+]
+sample_answer = """🎯 *Junior Python Developer* at *Acme*
+📊 *Match Score & Level*: 92% Match - Junior / Backend
+💡 *Why You Fit*: Your Python and PostgreSQL work maps straight onto their API stack.
+🔗 *Direct Apply URL*: https://example.com/jobs/1
+
+🎯 *Backend Engineer* at *Globex*
+📊 *Match Score & Level*: 80% Match - Junior / Backend
+💡 *Why You Fit*: You already ship Python services in Docker.
+🔗 *Direct Apply URL*: https://example.com/jobs/2"""
+bad_answer = """### Matches
+Initech — iOS Engineer"""

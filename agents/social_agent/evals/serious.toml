@@ -1,0 +1,14 @@
+prompt = "social.serious"
+schema = "agents.social_agent.schemas:SocialPost"
+
+[[cases]]
+id = "insight_has_no_cliches_or_emojis_in_the_quote"
+vars = { topic = "The mathematical danger of moving stop losses or averaging down on losing trades", market_context = "US CPI came in above forecast and the dollar is bid." }
+checks = [
+  { type = "not_contains", values = ["tapestry", "journey", "beacon", "profound", "unwavering", "navigate", "embark", "crucial", "cornerstone", "pivotal", "realm", "symphony"] },
+  { type = "not_matches", field = "image_quote", pattern = "#|[\\U0001F300-\\U0001FAFF]" },
+  { type = "max_chars", field = "image_quote", value = 260 },
+  { type = "matches", field = "x_post_text", pattern = "#\\w+" },
+]
+sample_answer = '''{"image_quote": "Widening a stop after entry does not reduce risk; it raises the loss you accepted without changing the odds.", "x_post_text": "Widening a stop after entry does not reduce risk; it raises the loss you accepted without changing the odds. #Forex #RiskManagement #XAUUSD", "meta_caption": "Retail traders move stops to avoid being wrong. Desks size the position to the invalidation level and leave it there. #ForexTrading #RiskManagement #XAUUSD #TradeManagement"}'''
+bad_answer = '''{"image_quote": "Trading is a journey: navigate it with unwavering discipline 🚀", "x_post_text": "Trading is a journey", "meta_caption": "A crucial lesson."}'''

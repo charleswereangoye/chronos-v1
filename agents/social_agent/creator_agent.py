@@ -2,6 +2,7 @@ import datetime
 from shared.logger import get_logger
 from shared.memory import MemoryManager
 from shared.llm import generate_json_with_failover
+from core.prompts import render
 from agents.social_agent.schemas import SocialPost
 
 logger = get_logger("CreatorAgent")
@@ -27,39 +28,16 @@ class CreatorAgent:
         if critic_feedback:
             feedback_section = f"\nCRITICAL FEEDBACK: {critic_feedback}\nYou MUST adjust your humor accordingly.\n"
 
-        prompt = f"""
-You are a witty, hilarious, full-time day trader running a viral meme page on X (Twitter) and Instagram.
-Your followers love you because your posts are 100% RELATABLE TRADER MEMES that mock the daily struggle of trading.
-
-DO NOT GIVE SERIOUS ADVICE. DO NOT BE A PREACHY GURU.
-This post is strictly a COMEDIC MEME / RELATABLE HUMOR post.
-
-COMEDIC STYLE: {emotional_filter}
-FORMAT: {post_format}
-THEME: {core_theme}
-PUNCHLINE ANGLE: {narrative_angle}
-{feedback_section}
-
-MEME STYLE INSPIRATION EXAMPLES:
-- POV Example: "POV: You stared at a 1-minute chart for 3 hours, took a 10-second bathroom break, and returned to a 100-pip candle leaving without you."
-- Relatable Pain: "Closing a trade with +$4.50 profit because 'green is green', then watching it fly 250 pips straight to your original TP."
-- Routine Roast: "My 3-step trading system: 1. Draw 14 trendlines. 2. Ignore all 14 trendlines. 3. Enter based on pure adrenaline."
-- Market Reality: "Gold doesn't care about your support level, your Fibonacci retracement, or your rent due date."
-- Monologue: "Me opening TradingView at 2 AM just to make sure the candles are sleeping peacefully."
-
-STRICT RULES:
-1. MUST BE HUMOROUS / MEME-FIRST: Focus on relatable retail trading comedy (moving SL to breakeven too early, revenge trading, coffee dependency, watching spread eat your profits, weekend withdrawal).
-2. NO ADVICE / NO GURU FLUFF: Strictly banned phrases: 'discipline requires', 'embrace the journey', 'in the realm', 'tapestry', 'master your mind', 'the key to success'.
-3. ACCURATE TIME: Current local time is {current_time_str}. If mentioning morning, afternoon, night, or day of the week, it must match this time.
-4. VARIETY: Last caption started with "{last_caption_start}". Do NOT start this caption with those same words.
-
-Generate a JSON object with these 3 keys:
-{{
-    "image_quote": "The meme text overlay (1-2 punchy sentences, max 30 words). NO emojis, NO hashtags.",
-    "x_post_text": "The exact meme text followed by 3-4 funny/relevant hashtags (e.g. #trading #daytrader #forexmemes #xauusd).",
-    "meta_caption": "A 1-2 sentence funny, conversational caption expanding on the joke for Instagram/TikTok like you're talking in a group chat. Include 1-2 emojis and 4-5 relevant hashtags."
-}}
-"""
+        prompt = render(
+            "social.creator",
+            emotional_filter=emotional_filter,
+            post_format=post_format,
+            core_theme=core_theme,
+            narrative_angle=narrative_angle,
+            feedback_section=feedback_section,
+            current_time=current_time_str,
+            last_caption_start=last_caption_start,
+        )
         
         for attempt in range(1, 6):
             try:
