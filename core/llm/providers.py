@@ -86,9 +86,9 @@ class GeminiProvider(Provider):
                     config.temperature = req.temperature
                 if req.json_mode:
                     config.response_mime_type = "application/json"
-                response = genai.Client(api_key=key).models.generate_content(
-                    model=model, contents=req.prompt, config=config
-                )
+                # Keep a reference: the SDK closes its connection when the client is garbage collected
+                client = genai.Client(api_key=key)
+                response = client.models.generate_content(model=model, contents=req.prompt, config=config)
                 usage = getattr(response, "usage_metadata", None)
                 return Completion(
                     text=response.text or "",

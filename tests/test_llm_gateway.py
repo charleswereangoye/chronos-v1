@@ -258,3 +258,29 @@ def test_doctor_fails_with_no_provider(monkeypatch):
     monkeypatch.setenv("OWNER_TELEGRAM_ID", "1")
     lines, can_start = doctor.report()
     assert not can_start and any("no AI provider configured" in line for line in lines)
+
+
+def test_gemini_client_stays_alive_for_the_request(monkeypatch):
+    """Regression: a client used in one expression was garbage collected (and closed) before the call."""
+    import types
+    import weakref
+
+    class FakeModels:
+        def __init__(self, parent):
+            self.parent = parent
+
+        def generate_content(self, model, contents, config):
+            if self.parent() is None:
+                raise RuntimeError("Cannot send a request, as the client has been closed.")
+            return types.SimpleNamespace(text="alive", usage_metadata=None)
+
+    class FakeClient:
+        def __init__(self, api_key):
+            self.models = FakeModels(weakref.ref(self))
+
+    from google import genai
+
+    monkeypatch.setattr(genai, "Client", FakeClient)
+    monkeypatch.setenv("GEMINI_API_KEY_1", "k")
+    p = providers.GeminiProvider("gemini", llm_config.ProviderConfig(type="gemini", models=["m"]))
+    assert p.complete(providers.Request("hi")).text == "alive"
