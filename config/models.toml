@@ -36,7 +36,7 @@ license = "Apache-2.0"
 source = "https://huggingface.co/Xenova/all-MiniLM-L6-v2"
 revision = "751bff37182d3f1213fa05d7196b954e230abad9"
 # Cosine similarity a job must reach to count as relevant. Chosen on the labelled set
-# in tests/data/job_relevance.json (40 listings): on held-out halves it scored F1 0.87
+# in tests/fixtures/job_relevance.json (40 listings): on held-out halves it scored F1 0.87
 # and 0.87 against 0.86 and 0.70 for the old keyword filter, keeping every relevant job.
 threshold = 0.35
 

@@ -10,7 +10,7 @@ from agents.job_seeking.job_scraper import JobScraper
 from core import models
 
 REAL_MODEL_DIR = models.data_dir()  # read before the per-test data folder is set
-DATA = json.loads((Path(__file__).parent / "data" / "job_relevance.json").read_text(encoding="utf-8"))
+DATA = json.loads((Path(__file__).parent / "fixtures" / "job_relevance.json").read_text(encoding="utf-8"))
 
 
 def keyword_filter(job, seniority="junior"):
