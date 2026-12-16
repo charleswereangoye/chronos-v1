@@ -1,4 +1,8 @@
 {
+  "chat.route": {
+    "fingerprint": "b6f3cf0ee92286e33d414641a49f04cc25484190d34364daacd6c8722db4bed1",
+    "version": 1
+  },
   "chat.voice_note": {
     "fingerprint": "15dbf633f008334ea431e56baa05e39a9afadda3a30b0e4be16e63986e033b6c",
     "version": 1
