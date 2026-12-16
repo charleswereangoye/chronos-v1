@@ -4,8 +4,7 @@ import asyncio
 import logging
 from datetime import datetime, timedelta
 
-from agents.job_seeking.job_scraper import JobScraper
-from agents.forex_agent.forex_coordinator import ForexCoordinator
+from core import forex as forex_core
 
 logger = logging.getLogger("AutonomousScheduler")
 
@@ -14,10 +13,18 @@ STATE_FILE = os.path.join(os.path.dirname(__file__), "scheduler_state.json")
 class AutonomousScheduler:
     def __init__(self, application):
         self.app = application
-        self.job_scraper = JobScraper()
-        self.forex_coordinator = ForexCoordinator()
+        self._job_scraper = None
         self.running = False
         self._load_state()
+
+    @property
+    def job_scraper(self):
+        # Created on first use so the jobs agent's dependencies load only when needed
+        if self._job_scraper is None:
+            from agents.job_seeking.job_scraper import JobScraper
+
+            self._job_scraper = JobScraper()
+        return self._job_scraper
 
     def _load_state(self):
         self.target_chat_id = None
@@ -97,28 +104,20 @@ class AutonomousScheduler:
             return
 
         try:
-            res = await self.forex_coordinator.run({"pair": "XAUUSD", "account_balance": 10000.0, "mode": "day_trade"})
-            if res.is_success and res.data:
-                setup = res.data
-                action = setup.get("trade_action", "")
-                
-                # Only alert the user if a pristine setup is found to prevent spam fatigue
-                if action == "READY_FOR_HITL_REVIEW":
-                    # Import the card formatter dynamically to avoid circular imports
-                    from orchestrator.telegram_orchestrator import format_forex_card
-                    import uuid
-                    setup_id = str(uuid.uuid4())[:8]
-                    
-                    # Store setup data in bot_data so the approval buttons work
-                    self.app.bot_data[f"forex_setup_{setup_id}"] = setup
-                    
-                    card_text, reply_markup = format_forex_card(setup, setup_id)
-                    await self.app.bot.send_message(
-                        chat_id=self.target_chat_id,
-                        text=f"🚨 *AUTONOMOUS 5M GOLD SCANNER: SETUP FOUND* 🚨\n\n{card_text}",
-                        parse_mode="Markdown",
-                        reply_markup=reply_markup
-                    )
+            result = await forex_core.scan("XAUUSD")
+            # Only alert when a setup is ready for review, to prevent alert fatigue
+            if result.ready_for_review:
+                # Imported here to avoid a circular import with the bot module
+                from orchestrator.telegram_orchestrator import _remember_setup, format_forex_card
+
+                setup_id = _remember_setup(self.app.bot_data, result.setup)
+                card_text, reply_markup = format_forex_card(result.setup, setup_id)
+                await self.app.bot.send_message(
+                    chat_id=self.target_chat_id,
+                    text=f"🚨 *AUTONOMOUS 5M GOLD SCANNER: SETUP FOUND* 🚨\n\n{card_text}",
+                    parse_mode="Markdown",
+                    reply_markup=reply_markup,
+                )
         except Exception as e:
             logger.error(f"Autonomous Forex Radar failed: {e}")
 
