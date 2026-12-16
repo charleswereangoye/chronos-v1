@@ -53,6 +53,25 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX runs_by_agent ON runs (agent, started_at);
     """,
+    # 2: one row per LLM call, for usage, cost and daily budgets
+    """
+    CREATE TABLE llm_calls (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        task          TEXT NOT NULL,
+        agent         TEXT NOT NULL,
+        provider      TEXT NOT NULL,
+        model         TEXT NOT NULL,
+        ok            INTEGER NOT NULL,
+        error         TEXT,
+        latency_ms    INTEGER NOT NULL,
+        input_chars   INTEGER NOT NULL,
+        output_chars  INTEGER NOT NULL,
+        input_tokens  INTEGER,
+        output_tokens INTEGER,
+        created_at    TEXT NOT NULL
+    );
+    CREATE INDEX llm_calls_by_agent ON llm_calls (agent, created_at);
+    """,
 ]
 
 _migrated: set[Path] = set()

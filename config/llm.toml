@@ -1,0 +1,59 @@
+# Which AI providers Chronos may use, and in what order.
+#
+# A provider is used only when its API key is set in .env (Ollama and LM Studio
+# run locally and need no key) and it has a model name. To change anything here
+# without editing this file, create config/llm.local.toml (git-ignored) with just
+# the keys you want to override, e.g.:
+#
+#     [providers.openai]
+#     model = "your-model-name"
+#
+#     [routing]
+#     default = ["openai", "gemini"]
+
+[providers.gemini]
+type = "gemini"
+# Up to 5 keys: GEMINI_API_KEY_1..3 use the first model, GEMINI_API_KEY_4..5 the
+# second (GEMINI_API_KEY alone also works). Keys are tried in turn on errors.
+models = ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"]
+
+[providers.groq]
+type = "openai"   # OpenAI-compatible API
+base_url = "https://api.groq.com/openai/v1"
+api_key_env = "GROQ_API_KEY"
+model = "llama-3.3-70b-versatile"
+
+[providers.openrouter]
+type = "openai"
+base_url = "https://openrouter.ai/api/v1"
+api_key_env = "OPENROUTER_API_KEY"
+model = ""        # set the model you want, e.g. in config/llm.local.toml
+
+[providers.openai]
+type = "openai"
+base_url = "https://api.openai.com/v1"
+api_key_env = "OPENAI_API_KEY"
+model = ""
+
+[providers.anthropic]
+type = "anthropic"
+base_url = "https://api.anthropic.com/v1"
+api_key_env = "ANTHROPIC_API_KEY"
+model = ""
+
+[providers.ollama]
+type = "openai"
+base_url = "http://localhost:11434/v1"   # local models: free, no key
+model = ""
+
+[routing]
+# Providers to try, in order, until one answers. Unconfigured ones are skipped.
+default = ["gemini", "groq", "openrouter", "openai", "anthropic", "ollama"]
+
+# Per-task order. Task names are "<agent>.<module>", e.g. "social.creator_agent",
+# "forex.advisor", "jobs.cover_letter_generator". Unlisted tasks use the default.
+[routing.tasks]
+
+[budget]
+# Most LLM calls one agent may make per day (UTC). 0 means no limit.
+daily_calls_per_agent = 1000

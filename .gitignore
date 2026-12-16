@@ -74,8 +74,9 @@ auth.json
 *.guide.md
 
 
-# Owner profile (personal data)
+# Owner profile (personal data) and local LLM settings
 config/profile.toml
 
 # Runtime data: database, artifacts
 data/
+config/llm.local.toml

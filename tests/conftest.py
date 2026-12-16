@@ -8,7 +8,10 @@ import os
 
 import pytest
 
-_SECRET_PREFIXES = ("GEMINI_API_KEY", "GROQ_API_KEY", "META_", "X_PASSWORD", "TELEGRAM_BOT_TOKEN")
+_SECRET_PREFIXES = (
+    "GEMINI_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY", "ANTHROPIC_API_KEY",
+    "META_", "X_PASSWORD", "TELEGRAM_BOT_TOKEN", "GITHUB_PAT", "GITHUB_TOKEN", "LINKEDIN_PASSWORD",
+)
 
 
 @pytest.fixture(autouse=True)
@@ -44,3 +47,14 @@ def _fresh_safety_classifier():
     safety._classifier.cache_clear()
     yield
     getattr(safety._classifier, "cache_clear", lambda: None)()  # a test may have replaced it
+
+
+@pytest.fixture(autouse=True)
+def _default_llm_config(monkeypatch, tmp_path):
+    """Tests use config/llm.toml only, never the owner's config/llm.local.toml."""
+    from core.llm import config as llm_config
+
+    monkeypatch.setenv("CHRONOS_LLM_CONFIG", str(tmp_path / "no-local-llm.toml"))
+    llm_config.load.cache_clear()
+    yield
+    llm_config.load.cache_clear()
