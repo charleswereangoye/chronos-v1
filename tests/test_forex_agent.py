@@ -370,8 +370,18 @@ async def test_forex_advisor_agent_lifecycle():
 # ==========================================================
 # 5. ForexCoordinator Tests (End-to-End Pipeline)
 # ==========================================================
+def _synthetic_candles(pair, interval="1h", range_period="5d", n=120, start=1.0850):
+    """Deterministic uptrend candles so pipeline tests never call Yahoo."""
+    candles = []
+    for i in range(n):
+        o = start + i * 0.0002
+        candles.append(Candle(timestamp=1_789_000_000 + i * 3600, open=o, high=o + 0.0006, low=o - 0.0004, close=o + 0.0002))
+    return candles
+
+
 @pytest.mark.asyncio
-async def test_forex_coordinator_defensive_hold_pipeline():
+async def test_forex_coordinator_defensive_hold_pipeline(monkeypatch):
+    monkeypatch.setattr(RegimeAnalyzer, "fetch_yahoo_candles", lambda self, pair, interval="1h", range_period="5d": _synthetic_candles(pair, interval, range_period))
     coordinator = ForexCoordinator()
     ref_time = datetime(2026, 9, 11, 14, 0, tzinfo=timezone.utc)
     injected_events = [

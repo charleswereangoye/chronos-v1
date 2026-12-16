@@ -23,23 +23,15 @@ from telegram.ext import (
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from shared.config import TELEGRAM_BOT_TOKEN, OWNER_TELEGRAM_ID
-from agents.social_agent.social_coordinator import SocialAgentCoordinator
-from agents.forex_agent.forex_coordinator import ForexCoordinator
-from agents.forex_agent.calendar_monitor import CalendarMonitor
-from shared.memory import MemoryManager
+from core import agents
+from core import forex as forex_core
 from orchestrator.scheduler import AutonomousScheduler
-from agents.general_chat.chat_agent import ChatAgent
 
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO
 )
 logger = logging.getLogger(__name__)
 
-coordinator = SocialAgentCoordinator()
-forex_coordinator = ForexCoordinator()
-calendar_monitor = CalendarMonitor()
-memory_manager = MemoryManager()
-chat_agent = ChatAgent()
 scheduler = None
 
 
@@ -462,7 +454,7 @@ async def execute_original_source_search(update, context):
         # 2. Analyze with VisionAgent
         await safe_reply("🤖 Analyzing frames with VisionAgent...")
         
-        search_query = await coordinator.vision.identify_scene(temp_video_path)
+        search_query = await agents.social().vision.identify_scene(temp_video_path)
         if not search_query:
             await safe_reply("❌ Failed to identify scene.")
             return MAIN_MENU
@@ -671,29 +663,29 @@ def format_forex_card(setup: dict, setup_id: str) -> tuple[str, InlineKeyboardMa
     return card, InlineKeyboardMarkup(keyboard)
 
 
+def _remember_setup(bot_data: dict, setup: dict) -> str:
+    """Keep a setup so its Approve/Dismiss buttons work. Returns its short ID."""
+    setup_id = str(uuid.uuid4())[:8]
+    bot_data[f"forex_setup_{setup_id}"] = setup
+    return setup_id
+
+
 async def run_forex_analysis(update: Update, context: ContextTypes.DEFAULT_TYPE, pair: str):
     """Executes the full quantitative Forex pipeline for a specified pair."""
-    pair = pair.upper().replace("/", "").strip()
-    is_gold = "XAU" in pair or "GOLD" in pair
-    if is_gold:
+    pair = forex_core.normalize_pair(pair)
+    if forex_core.is_gold(pair):
         msg = "⏳ Running quantitative analysis for *Gold (XAUUSD)*...\n_Scanning 4H/1H/30m/15m Order Blocks, 5m Market Structure (ChoCh/FVG), and Risk-to-Reward Ratio..._"
     else:
         msg = f"⏳ Running quantitative market check for *{pair}*...\n_Analyzing Multi-Timeframe Candles, High-Impact Macro Shield, and Institutional Liquidity..._"
 
     await safe_reply(update.message, msg)
-    try:
-        mode = "day_trade" if is_gold else "swing"
-        res = await forex_coordinator.run({"pair": pair, "account_balance": 10000.0, "mode": mode})
-        if res.is_success and res.data:
-            setup_id = str(uuid.uuid4())[:8]
-            context.bot_data[f"forex_setup_{setup_id}"] = res.data
-            card_text, reply_markup = format_forex_card(res.data, setup_id)
-            await safe_reply(update.message, card_text, reply_markup=reply_markup)
-        else:
-            await safe_reply(update.message, f"❌ Failed to analyze {pair}: {res.error_message}")
-    except Exception as e:
-        logger.exception(f"Forex Agent execution error: {e}")
-        await safe_reply(update.message, f"❌ Forex Agent Error: {e}")
+    result = await forex_core.scan(pair)
+    if result.ok:
+        setup_id = _remember_setup(context.bot_data, result.setup)
+        card_text, reply_markup = format_forex_card(result.setup, setup_id)
+        await safe_reply(update.message, card_text, reply_markup=reply_markup)
+    else:
+        await safe_reply(update.message, f"❌ Failed to analyze {pair}: {result.error}")
 
     reply_markup = ReplyKeyboardMarkup(forex_menu_keyboard, resize_keyboard=True)
     await safe_reply(
@@ -727,42 +719,31 @@ async def forex_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE)
             update.message,
             "⏳ Ingesting macroeconomic calendar feeds and evaluating news shield for Gold & FX...",
         )
-        try:
-            res = await calendar_monitor.run({"pair": "XAUUSD"})
-            if res.is_success and res.data:
-                events = res.data.get("upcoming_high_impact", [])
-                is_hold = res.data.get("defensive_hold", False)
-                hold_reason = res.data.get("hold_reason", "")
+        report = await forex_core.calendar_shield("XAUUSD")
+        reply_markup = ReplyKeyboardMarkup(forex_menu_keyboard, resize_keyboard=True)
+        if report.ok:
+            shield_status = "🔴 ACTIVE (Trading Halted)" if report.defensive_hold else "🟢 CLEAR (Normal Execution)"
+            report_lines = [
+                "🛡️ *MACROECONOMIC CALENDAR & DEFENSIVE SHIELD*",
+                "━━━━━━━━━━━━━━━━━━━━━━━",
+                f"*Shield Status:* {shield_status}",
+            ]
+            if report.defensive_hold:
+                clean_reason = report.hold_reason.replace("*", "").replace("_", " ").strip()
+                report_lines.append(f"⚠️ *Hold Reason:* {clean_reason}")
 
-                shield_status = "🔴 ACTIVE (Trading Halted)" if is_hold else "🟢 CLEAR (Normal Execution)"
-                report_lines = [
-                    "🛡️ *MACROECONOMIC CALENDAR & DEFENSIVE SHIELD*",
-                    "━━━━━━━━━━━━━━━━━━━━━━━",
-                    f"*Shield Status:* {shield_status}",
-                ]
-                if is_hold:
-                    clean_reason = str(hold_reason).replace("*", "").replace("_", " ").strip()
-                    report_lines.append(f"⚠️ *Hold Reason:* {clean_reason}")
-
-                report_lines.append("\n📅 *Upcoming High-Impact Red Folder Events:*")
-                if events:
-                    for ev in events[:5]:
-                        t_utc = ev.get("time_utc", "")[:16].replace("T", " ")
-                        report_lines.append(f"• `{t_utc} UTC` | *{ev.get('country')}* | {ev.get('title')}")
-                else:
-                    report_lines.append("• _No imminent high-impact red-folder events detected in the next 2 hours._")
-
-                report_lines.append("━━━━━━━━━━━━━━━━━━━━━━━")
-                report_text = "\n".join(report_lines)
-                reply_markup = ReplyKeyboardMarkup(forex_menu_keyboard, resize_keyboard=True)
-                await safe_reply(update.message, report_text, reply_markup=reply_markup)
+            report_lines.append("\n📅 *Upcoming High-Impact Red Folder Events:*")
+            if report.events:
+                for ev in report.events:
+                    t_utc = ev.time_utc[:16].replace("T", " ")
+                    report_lines.append(f"• `{t_utc} UTC` | *{ev.country}* | {ev.title}")
             else:
-                reply_markup = ReplyKeyboardMarkup(forex_menu_keyboard, resize_keyboard=True)
-                await safe_reply(update.message, f"❌ Failed to fetch calendar: {res.error_message}", reply_markup=reply_markup)
-        except Exception as e:
-            logger.exception(f"Error checking calendar: {e}")
-            reply_markup = ReplyKeyboardMarkup(forex_menu_keyboard, resize_keyboard=True)
-            await safe_reply(update.message, f"❌ Calendar Check Error: {e}", reply_markup=reply_markup)
+                report_lines.append("• _No imminent high-impact red-folder events detected in the next 2 hours._")
+
+            report_lines.append("━━━━━━━━━━━━━━━━━━━━━━━")
+            await safe_reply(update.message, "\n".join(report_lines), reply_markup=reply_markup)
+        else:
+            await safe_reply(update.message, f"❌ Failed to fetch calendar: {report.error}", reply_markup=reply_markup)
         return FOREX_MENU
 
     else:
@@ -783,37 +764,21 @@ async def receive_forex_pair(update: Update, context: ContextTypes.DEFAULT_TYPE)
         await safe_reply(update.message, "Returned to Forex menu.", reply_markup=reply_markup)
         return FOREX_MENU
 
-    pair = text.upper().replace("/", "").replace(" ", "").strip()
-    return await run_forex_analysis(update, context, pair)
+    return await run_forex_analysis(update, context, text)
 
 
 async def check_market_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Handles the /check_market [PAIR] command (defaults to Gold / XAUUSD)."""
-    pair = "XAUUSD"
-    if context.args and len(context.args) > 0:
-        pair = context.args[0].upper().replace("/", "").strip()
+    pair = forex_core.normalize_pair(context.args[0] if context.args else None)
+    await safe_reply(update.message, f"⏳ Running quantitative market check for *{pair}*...")
+    result = await forex_core.scan(pair)
+    if not result.ok:
+        await safe_reply(update.message, f"❌ Failed to analyze market for {pair}: {result.error}")
+        return
 
-    is_gold = "XAU" in pair or "GOLD" in pair
-    await safe_reply(
-        update.message,
-        f"⏳ Running quantitative market check for *{pair}*...",
-    )
-    try:
-        mode = "day_trade" if is_gold else "swing"
-        res = await forex_coordinator.run({"pair": pair, "account_balance": 10000.0, "mode": mode})
-        if not res.is_success or not res.data:
-            await safe_reply(update.message, f"❌ Failed to analyze market for {pair}: {res.error_message}")
-            return
-
-        setup_id = str(uuid.uuid4())[:8]
-        setup_data = res.data
-        context.bot_data[f"forex_setup_{setup_id}"] = setup_data
-
-        card_text, reply_markup = format_forex_card(setup_data, setup_id)
-        await safe_reply(update.message, card_text, reply_markup=reply_markup)
-    except Exception as e:
-        logger.exception(f"Error in check_market_command: {e}")
-        await safe_reply(update.message, f"❌ Error during market check: {e}")
+    setup_id = _remember_setup(context.bot_data, result.setup)
+    card_text, reply_markup = format_forex_card(result.setup, setup_id)
+    await safe_reply(update.message, card_text, reply_markup=reply_markup)
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -896,7 +861,7 @@ async def chat_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return MAIN_MENU
 
     if text and text.lower() == "/clear":
-        chat_agent.clear_memory(str(update.effective_user.id))
+        agents.chat().clear_memory(str(update.effective_user.id))
         await safe_reply(update.message, "🧹 Chat memory cleared!")
         return CHAT_MENU
 
@@ -917,7 +882,7 @@ async def chat_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return CHAT_MENU
 
     try:
-        reply_text = await chat_agent.chat(
+        reply_text = await agents.chat().chat(
             user_id=update.effective_user.id,
             message=text,
             media_path=media_path
@@ -952,7 +917,7 @@ async def social_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
             reply_markup=ReplyKeyboardRemove(),
         )
         try:
-            draft = await coordinator.generate_news_draft()
+            draft = await agents.social().generate_news_draft()
             context.user_data["draft"] = draft
             msg = f"📝 *NEWS DRAFT GENERATED*\n\n*News Text:*\n{draft['news_text']}\n\n*X Post:*\n{draft['x_post_text']}\n\n*Meta Caption:*\n{draft['caption']}"
             reply_markup = ReplyKeyboardMarkup(
@@ -970,7 +935,7 @@ async def social_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
             "⏳ Generating Serious Advice draft...", reply_markup=ReplyKeyboardRemove()
         )
         try:
-            draft = await coordinator.generate_serious_draft()
+            draft = await agents.social().generate_serious_draft()
             context.user_data["draft"] = draft
             msg = f"📝 *SERIOUS DRAFT GENERATED*\n\n*Image Quote:*\n{draft['quote']}\n\n*X Post:*\n{draft['x_post_text']}\n\n*Meta Caption:*\n{draft['caption']}"
             reply_markup = ReplyKeyboardMarkup(
@@ -988,7 +953,7 @@ async def social_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
             "⏳ Generating Persona Quote draft...", reply_markup=ReplyKeyboardRemove()
         )
         try:
-            draft = await coordinator.generate_persona_draft()
+            draft = await agents.social().generate_persona_draft()
             context.user_data["draft"] = draft
             msg = f"📝 *PERSONA DRAFT GENERATED*\n\n*Image Quote:*\n{draft['quote']}\n\n*X Post:*\n{draft['x_post_text']}\n\n*Meta Caption:*\n{draft['caption']}"
             reply_markup = ReplyKeyboardMarkup(
@@ -1006,7 +971,7 @@ async def social_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
             "⏳ Checking for breaking news...", reply_markup=ReplyKeyboardRemove()
         )
         try:
-            draft = await coordinator.generate_persona_draft(check_events=True)
+            draft = await agents.social().generate_persona_draft(check_events=True)
             if draft:
                 context.user_data["draft"] = draft
                 msg = f"🚨 *BREAKING NEWS DRAFT GENERATED!*\n\n*Image Quote:*\n{draft['quote']}\n\n*X Post:*\n{draft['x_post_text']}\n\n*Meta Caption:*\n{draft['caption']}"
@@ -1042,7 +1007,7 @@ async def social_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
             "⏳ Generating Video Reel Meme draft...", reply_markup=ReplyKeyboardRemove()
         )
         try:
-            draft = await coordinator.generate_video_draft()
+            draft = await agents.social().generate_video_draft()
             context.user_data["draft"] = draft
             msg = f"📝 *VIDEO DRAFT GENERATED*\n\n*Overlay Text:*\n{draft['overlay_text']}\n\n*Caption:*\n{draft['caption']}\n\n*Hashtags:*\n{draft['hashtags']}"
             reply_markup = ReplyKeyboardMarkup(
@@ -1088,20 +1053,20 @@ async def social_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
 
             if networks.get("x"):
                 if media_path and media_path.endswith(".mp4"):
-                    x_success = await coordinator.publisher.post_video_to_x(
+                    x_success = await agents.social().publisher.post_video_to_x(
                         x_post_text, media_path
                     )
                 else:
-                    x_success = await coordinator.publisher.post_to_x_stealth(
+                    x_success = await agents.social().publisher.post_to_x_stealth(
                         x_post_text, image_path=media_path
                     )
 
             if networks.get("meta"):
                 if media_path and media_path.endswith(".mp4"):
-                    meta_success = await asyncio.to_thread(coordinator.publisher.post_reel_to_meta, caption, media_path
+                    meta_success = await asyncio.to_thread(agents.social().publisher.post_reel_to_meta, caption, media_path
                     )
                 else:
-                    meta_success = await asyncio.to_thread(coordinator.publisher.post_to_meta, caption, image_path=media_path
+                    meta_success = await asyncio.to_thread(agents.social().publisher.post_to_meta, caption, image_path=media_path
                     )
 
             x_icon = "✅" if x_success else "❌ FAILED"
@@ -1164,7 +1129,7 @@ async def review_post_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
             reply_markup=ReplyKeyboardRemove(),
         )
         try:
-            result = await coordinator.publish_approved_post(draft)
+            result = await agents.social().publish_approved_post(draft)
             x_success = result.get("x_success", True)
             meta_success = result.get("meta_success", True)
 
@@ -1246,13 +1211,13 @@ async def review_post_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
         )
         try:
             if draft["type"] == "persona":
-                new_draft = await coordinator.generate_persona_draft()
+                new_draft = await agents.social().generate_persona_draft()
             elif draft["type"] == "news":
-                new_draft = await coordinator.generate_news_draft()
+                new_draft = await agents.social().generate_news_draft()
             elif draft["type"] == "serious":
-                new_draft = await coordinator.generate_serious_draft()
+                new_draft = await agents.social().generate_serious_draft()
             elif draft["type"] == "video":
-                new_draft = await coordinator.generate_video_draft()
+                new_draft = await agents.social().generate_video_draft()
 
             context.user_data["draft"] = new_draft
             val = (
@@ -1406,11 +1371,11 @@ async def complete_manual_text(update: Update, context: ContextTypes.DEFAULT_TYP
 
     await update.message.reply_text("⏳ Rendering image and posting...")
     try:
-        image_path = await coordinator.publisher.render_tweet_image(
+        image_path = await agents.social().publisher.render_tweet_image(
             quote, filename="manual_quote.png"
         )
-        await coordinator.publisher.post_to_x_stealth(full_x_post)
-        await asyncio.to_thread(coordinator.publisher.post_to_meta, caption=full_meta_caption, image_path=image_path)
+        await agents.social().publisher.post_to_x_stealth(full_x_post)
+        await asyncio.to_thread(agents.social().publisher.post_to_meta, caption=full_meta_caption, image_path=image_path)
 
         msg = f"✅ *Manual Text Post Complete!*\n\n*X Post:*\n{full_x_post}\n\n*Meta Caption:*\n{full_meta_caption}"
         with open(image_path, "rb") as photo:
@@ -1468,14 +1433,14 @@ async def complete_manual_photo(update: Update, context: ContextTypes.DEFAULT_TY
     await update.message.reply_text("⏳ Rendering Meta template and posting...")
     try:
         rendered_image_path = (
-            await coordinator.publisher.render_tweet_with_custom_photo(
+            await agents.social().publisher.render_tweet_with_custom_photo(
                 quote_text=caption,
                 custom_photo_path=photo_path,
                 filename="manual_photo_quote.png",
             )
         )
-        await coordinator.publisher.post_to_x_stealth(full_caption, image_path=photo_path)
-        await asyncio.to_thread(coordinator.publisher.post_to_meta, caption=full_caption, image_path=rendered_image_path
+        await agents.social().publisher.post_to_x_stealth(full_caption, image_path=photo_path)
+        await asyncio.to_thread(agents.social().publisher.post_to_meta, caption=full_caption, image_path=rendered_image_path
         )
 
         msg = f"✅ *Manual Photo Post Complete!*\n\n*X Post & Meta Caption:*\n{full_caption}"
@@ -1828,13 +1793,13 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
             
         await query.edit_message_text("⏳ Rendering graphic and publishing to X and Meta...")
         try:
-            image_path = await coordinator.publisher.render_tweet_image(
+            image_path = await agents.social().publisher.render_tweet_image(
                 draft["quote"], filename="auto_daily_quote.png"
             )
-            x_res = await coordinator.publisher.post_to_x_stealth(
+            x_res = await agents.social().publisher.post_to_x_stealth(
                 draft["x_post_text"], image_path=image_path
             )
-            meta_res = await asyncio.to_thread(coordinator.publisher.post_to_meta, caption=draft["caption"], image_path=image_path
+            meta_res = await asyncio.to_thread(agents.social().publisher.post_to_meta, caption=draft["caption"], image_path=image_path
             )
             await query.edit_message_text(
                 f"✅ <b>Published Successfully!</b>\n\n"
@@ -1849,7 +1814,7 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
     elif data == "auto_regen_social":
         await query.edit_message_text("⏳ Regenerating daily meme draft...")
         try:
-            new_draft = await coordinator.generate_persona_draft()
+            new_draft = await agents.social().generate_persona_draft()
             if not new_draft:
                 await query.edit_message_text("❌ Failed to generate new draft.")
                 return
@@ -1882,7 +1847,7 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
             await safe_edit_message_text(query, "⚠️ Setup data expired or not found. Run `/check_market` to refresh.")
             return
 
-        memory_manager.record_forex_setup(setup_data)
+        forex_core.record_approved_setup(setup_data)
         pair = setup_data.get("pair", "UNKNOWN")
         bias = setup_data.get("market_bias", "")
         levels = setup_data.get("key_levels", {})
@@ -1911,19 +1876,13 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
     elif data.startswith("forex_refresh_"):
         pair = data.replace("forex_refresh_", "")
         await safe_edit_message_text(query, f"⏳ Refreshing quantitative market analysis for *{pair}*...")
-        try:
-            res = await forex_coordinator.run({"pair": pair, "account_balance": 10000.0})
-            if res.is_success and res.data:
-                new_setup_id = str(uuid.uuid4())[:8]
-                context.bot_data[f"forex_setup_{new_setup_id}"] = res.data
-                card_text, reply_markup = format_forex_card(res.data, new_setup_id)
-                await safe_edit_message_text(query, card_text, reply_markup=reply_markup)
-            else:
-                await safe_edit_message_text(query, f"❌ Failed to refresh {pair}: {res.error_message}")
-        except Exception as e:
-            logger.exception(f"Error during refresh: {e}")
-            await safe_edit_message_text(query, f"❌ Error refreshing analysis: {e}")
-
+        result = await forex_core.scan(pair)
+        if result.ok:
+            new_setup_id = _remember_setup(context.bot_data, result.setup)
+            card_text, reply_markup = format_forex_card(result.setup, new_setup_id)
+            await safe_edit_message_text(query, card_text, reply_markup=reply_markup)
+        else:
+            await safe_edit_message_text(query, f"❌ Failed to refresh {pair}: {result.error}")
 
 async def owner_only_gate(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Runs before every other handler. Drops any update not sent by the owner,

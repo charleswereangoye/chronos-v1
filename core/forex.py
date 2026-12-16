@@ -1,0 +1,122 @@
+"""Forex (gold) use cases: market scan, calendar shield, setup journal.
+
+Every client calls these instead of the agents directly, so a scan behaves the
+same from a menu, a command, a refresh button or the scheduler.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+from core import agents
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_PAIR = "XAUUSD"
+READY_FOR_REVIEW = "READY_FOR_HITL_REVIEW"
+
+
+def account_balance() -> float:
+    """Account size used for position sizing. Set FOREX_ACCOUNT_BALANCE in .env."""
+    raw = os.getenv("FOREX_ACCOUNT_BALANCE", "10000")
+    try:
+        value = float(raw)
+    except ValueError:
+        raise ValueError(f"FOREX_ACCOUNT_BALANCE must be a number, got {raw!r}") from None
+    if value <= 0:
+        raise ValueError("FOREX_ACCOUNT_BALANCE must be positive")
+    return value
+
+
+def normalize_pair(raw: str | None) -> str:
+    """'xau/usd ' -> 'XAUUSD'. Empty input means gold."""
+    pair = (raw or "").upper().replace("/", "").replace(" ", "").strip()
+    return pair or DEFAULT_PAIR
+
+
+def is_gold(pair: str) -> bool:
+    pair = pair.upper()
+    return "XAU" in pair or "GOLD" in pair
+
+
+def scan_mode(pair: str) -> str:
+    """Gold is traded intraday; other pairs are swing setups."""
+    return "day_trade" if is_gold(pair) else "swing"
+
+
+class ScanResult(BaseModel):
+    pair: str
+    ok: bool
+    setup: dict[str, Any] | None = None
+    error: str | None = None
+
+    @property
+    def ready_for_review(self) -> bool:
+        return bool(self.ok and self.setup and self.setup.get("trade_action") == READY_FOR_REVIEW)
+
+
+async def scan(pair: str | None = DEFAULT_PAIR) -> ScanResult:
+    """Run the full forex pipeline for one pair. Never raises; failures come back as ok=False."""
+    pair = normalize_pair(pair)
+    try:
+        res = await agents.forex().run(
+            {"pair": pair, "account_balance": account_balance(), "mode": scan_mode(pair)}
+        )
+    except Exception as exc:  # the agent pipeline is a boundary; report, don't crash the client
+        logger.exception("Forex scan failed for %s", pair)
+        return ScanResult(pair=pair, ok=False, error=str(exc))
+
+    if res.is_success and res.data:
+        return ScanResult(pair=pair, ok=True, setup=res.data)
+    return ScanResult(pair=pair, ok=False, error=res.error_message or "No data returned")
+
+
+class CalendarEvent(BaseModel):
+    time_utc: str = ""
+    country: str = ""
+    title: str = ""
+
+
+class ShieldReport(BaseModel):
+    ok: bool
+    defensive_hold: bool = False
+    hold_reason: str = ""
+    events: list[CalendarEvent] = Field(default_factory=list)
+    error: str | None = None
+
+
+async def calendar_shield(pair: str = DEFAULT_PAIR, max_events: int = 5) -> ShieldReport:
+    """High-impact news in the next window, and whether trading should pause."""
+    try:
+        res = await agents.calendar().run({"pair": normalize_pair(pair)})
+    except Exception as exc:
+        logger.exception("Calendar check failed")
+        return ShieldReport(ok=False, error=str(exc))
+
+    if not (res.is_success and res.data):
+        return ShieldReport(ok=False, error=res.error_message or "No data returned")
+
+    data = res.data
+    events = [
+        CalendarEvent(
+            time_utc=str(ev.get("time_utc", "")),
+            country=str(ev.get("country", "")),
+            title=str(ev.get("title", "")),
+        )
+        for ev in data.get("upcoming_high_impact", [])[:max_events]
+    ]
+    return ShieldReport(
+        ok=True,
+        defensive_hold=bool(data.get("defensive_hold", False)),
+        hold_reason=str(data.get("hold_reason", "")),
+        events=events,
+    )
+
+
+def record_approved_setup(setup: dict[str, Any]) -> None:
+    """Log a setup the owner approved to the journal."""
+    agents.memory().record_forex_setup(setup)
