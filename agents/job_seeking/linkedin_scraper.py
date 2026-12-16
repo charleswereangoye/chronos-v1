@@ -4,6 +4,8 @@ import logging
 from typing import Dict, Any
 from playwright.async_api import async_playwright
 
+from core.profile import load_profile
+
 logger = logging.getLogger("LinkedinScraper")
 
 class LinkedinScraper:
@@ -68,7 +70,9 @@ class LinkedinScraper:
                 
                 headline = ""
                 for line in lines[1:6]:
-                    if "Verify" not in line and "Nairobi" not in line and "connections" not in line and "Open to" not in line:
+                    location = load_profile().owner.location
+                    is_location = bool(location) and line in location
+                    if "Verify" not in line and not is_location and "connections" not in line and "Open to" not in line:
                         headline = line
                         break
 

@@ -73,3 +73,6 @@ auth.json
 *personal*
 *.guide.md
 
+
+# Owner profile (personal data)
+config/profile.toml

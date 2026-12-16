@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{ candidate.name | default('Charles Were Angoye') }} - Resume</title>
+    <title>{{ candidate.name }} - Resume</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -151,11 +151,11 @@
 <body>
     <div class="container">
         <header>
-            <h1>{{ candidate.name | default('Charles Were Angoye') }}</h1>
+            <h1>{{ candidate.name }}</h1>
             <div class="subtitle">{{ candidate.title | default('Full-Stack Software Engineer') }}</div>
             <div class="contact-info">
-                {{ candidate.location | default('Kigali, Rwanda / Nairobi, Kenya (GMT+2 / EAT)') }} &nbsp;|&nbsp; {{ candidate.phone | default('KE: +254 719 403 678 | RW: +250 795 589 824') }}<br>
-                {{ candidate.email | default('charleswereangoye@gmail.com') }} &nbsp;|&nbsp; <a href="https://{{ candidate.portfolio | default('charleswereangoye.dev') }}" target="_blank">{{ candidate.portfolio | default('charleswereangoye.dev') }}</a> &nbsp;|&nbsp; <a href="https://{{ candidate.github | default('github.com/charleswereangoye') }}" target="_blank">{{ candidate.github | default('github.com/charleswereangoye') }}</a>
+                {{ candidate.location }} &nbsp;|&nbsp; {{ candidate.phone }}<br>
+                {{ candidate.email }} &nbsp;|&nbsp; <a href="https://{{ candidate.portfolio }}" target="_blank">{{ candidate.portfolio }}</a> &nbsp;|&nbsp; <a href="https://{{ candidate.github }}" target="_blank">{{ candidate.github }}</a>
             </div>
         </header>
 

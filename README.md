@@ -85,6 +85,8 @@ graph TD
 
 ## 4. Sub-Agent Topologies
 
+> **These agents mirror the author's own day:** content for a trading audience, gold trading, a job search and an inbox. You don't have to use them as they are. Turn off the ones you don't need, change their prompts and settings, or add an agent of your own for your routine. A guide for writing your own agent is planned for v1.1.
+
 ### 4.1 Master Orchestrator Layer
 The central nerve center (`orchestrator/`) managing state and human-in-the-loop (HITL) interactions.
 *   **Interactive Review Pipeline:** All agents generate standardized payloads (drafts, configurations, operational metadata). The Orchestrator surfaces these via inline dashboards for human validation (`✅ Approve`, `✏️ Edit`, or `🔄 Reject`) before executing network requests.
@@ -152,7 +154,19 @@ META_PAGE_ACCESS_TOKEN="long_lived_access_token"
 TELEGRAM_BOT_TOKEN="secure_bot_token"
 ```
 
-### 5.3 Local Development Setup
+### 5.3 Your profile
+
+Everything about the person Chronos works for lives in one file, not in the code: contact details, career history (used by the job agents), chat personas, and which data sources it may read.
+
+```bash
+cp config/profile.example.toml config/profile.toml
+```
+
+Edit `config/profile.toml` with your own details. It is git-ignored, so it can't be committed by accident. To keep it elsewhere, set `CHRONOS_PROFILE=/path/to/profile.toml`. Without a profile, Chronos runs with the example one and logs a warning.
+
+Private GitHub repositories are left out of prompts unless you set `github_include_private = true` under `[sources]`.
+
+### 5.4 Local Development Setup
 
 ```bash
 # 1. Clone the repository
@@ -171,7 +185,7 @@ uv run playwright install --only-shell chromium
 uv run python orchestrator/telegram_orchestrator.py
 ```
 
-### 5.4 Dockerized Deployment
+### 5.5 Dockerized Deployment
 
 For robust, persistent execution in production environments:
 
@@ -183,7 +197,7 @@ docker-compose up -d --build
 docker-compose logs -f chronos_bot
 ```
 
-### 5.5 Session State Management
+### 5.6 Session State Management
 To enable secure distribution network bypasses without exposing raw credentials:
 1. Export active browser session cookies in standard JSON format.
 2. Deploy the cookie manifest to the secured state directory: `agents/social_agent/state/state.json`.

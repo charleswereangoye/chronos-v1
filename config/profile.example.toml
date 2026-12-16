@@ -1,0 +1,57 @@
+# Chronos profile: everything about the person Chronos works for.
+#
+# Copy this file to config/profile.toml (git-ignored) and replace the example
+# values with your own. Or point CHRONOS_PROFILE at a file anywhere else.
+# Nothing in this file is sent anywhere except to the LLM when an agent needs it
+# (for example, the job agents use your career history to tailor a CV).
+
+[owner]
+name = "Alex Example"
+email = "alex@example.com"
+phone = "+1 555 0100"
+location = "Remote"
+
+[links]
+portfolio = "example.com"
+github = "github.com/example"
+linkedin = "linkedin.com/in/example"
+
+[career]
+title = "Software Engineer"
+seniority_level = "junior"          # intern | entry-level | junior | mid-level | senior
+current_status = "Looking for a remote backend role"
+summary = "Backend engineer who builds APIs in Python and ships them in Docker."
+skills = ["Python", "FastAPI", "PostgreSQL", "Docker", "REST APIs"]
+
+[[career.experience]]
+role = "Backend Developer Intern"
+company = "Example Co."
+duration = "Jan 2026 - Jun 2026"
+highlights = [
+    "Built REST endpoints in Python and PostgreSQL.",
+    "Reviewed pull requests for a team of four.",
+]
+
+[[career.projects]]
+name = "Chronos"
+role = "Maintainer"
+stack = "Python, Telegram, Gemini"
+highlights = ["Runs a set of AI agents from a Telegram bot."]
+
+[[career.education]]
+degree = "BSc Computer Science"
+institution = "Example University"
+location = "Remote"
+year = "2024 - 2028"
+
+[chat]
+default_persona = "Standard"
+
+[chat.personas]
+Standard = "You are Chronos, a concise, practical AI assistant for Alex. Answer clearly and help Alex get things done."
+"Senior Dev" = "You are a senior software engineer mentoring Alex. Be strict but educational."
+Brainstorming = "You are a creative sounding board. Test ideas, suggest counter-arguments and expand on possibilities."
+
+[sources]
+# Private GitHub repository names and descriptions go to the LLM only if true.
+github_include_private = false

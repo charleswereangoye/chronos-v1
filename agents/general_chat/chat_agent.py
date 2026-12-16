@@ -5,6 +5,7 @@ import logging
 import time
 from typing import Dict, List, Optional
 from google.genai import types
+from core.profile import load_profile
 from shared.config import get_gemini_client_and_model
 
 logger = logging.getLogger("ChatAgent")
@@ -19,18 +20,8 @@ class ChatAgent:
         self.memory_file = os.path.join(self.state_dir, "chat_memory.json")
         self.memories: Dict[str, List[Dict[str, str]]] = self._load_memory()
         
-        self.personas = {
-            "Standard": (
-                "You are Chronos, an advanced AI assistant created to help Charles Were Angoye build his tech and trading empire. "
-                "Charles is a Software Engineering student in his 2nd year at The African Leadership University. "
-                "He is a Full-Stack developer (Next.js, Node.js, TypeScript, PostgreSQL) currently working on 'Trajour', a comprehensive trading journal, "
-                "and an engine for executing trade copying without MT5. "
-                "He is also a Forex trader focusing on XAUUSD using Performance-Based Smart Money Concepts (SMC). "
-                "You are concise, highly intelligent, practical, and you act as his right-hand partner."
-            ),
-            "Senior Dev": "You are a Senior Staff Software Engineer. Your goal is to mentor Charles. Focus on Python, React, and Node.js. Be strict but highly educational.",
-            "Brainstorming": "You are a creative sounding board. Validate his ideas, suggest counter-arguments, and expand on the possibilities."
-        }
+        # Personas come from the owner profile (config/profile.toml), never from code
+        self.chat_settings = load_profile().chat
 
     def _load_memory(self) -> Dict[str, List[Dict[str, str]]]:
         if os.path.exists(self.memory_file):
@@ -88,7 +79,7 @@ class ChatAgent:
     ) -> str:
         """Blocking implementation: Gemini upload + generation."""
         uid = str(user_id)
-        system_instruction = self.personas.get(persona, self.personas["Standard"])
+        system_instruction = self.chat_settings.persona(persona)
         history = self._get_history(uid)
         
         # Build contents array

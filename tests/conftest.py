@@ -17,3 +17,14 @@ def _no_real_credentials(monkeypatch):
         if name.startswith(_SECRET_PREFIXES):
             monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("DRY_RUN", "true")
+
+
+@pytest.fixture(autouse=True)
+def _example_profile(monkeypatch):
+    """Tests always run against the example profile, never the owner's real one."""
+    from core import profile
+
+    monkeypatch.setenv("CHRONOS_PROFILE", str(profile.EXAMPLE_PATH))
+    profile.load_profile.cache_clear()
+    yield
+    profile.load_profile.cache_clear()
