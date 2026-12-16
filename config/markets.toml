@@ -1,0 +1,105 @@
+# Markets the forex/markets agent can analyse, and how to size a position in each.
+#
+# Forex pairs made of two known currencies (EURUSD, GBPJPY, AUDNZD...) work without
+# an entry here. Everything else needs one.
+#
+# Contract sizes differ between brokers, especially for indices and crypto. Check
+# yours and override any value without editing this file, in config/markets.local.toml
+# (git-ignored), e.g.:
+#
+#     [instruments.US500]
+#     contract = 10
+#
+# Fields:
+#   kind      fx | metal | index | crypto | stock
+#   data      the symbol the price source uses (Yahoo Finance by default)
+#   quote     the currency prices are quoted in
+#   pip       the price step counted as one "pip" (or point)
+#   contract  units per 1.00 lot
+#   decimals  price decimals to show
+#   lot_step  smallest lot increment your broker allows (default 0.01)
+
+[account]
+# Currency of the account balance (FOREX_ACCOUNT_BALANCE in .env)
+currency = "USD"
+
+[data]
+# Where prices come from: "yahoo" (free, no key)
+source = "yahoo"
+
+[aliases]
+GOLD = "XAUUSD"
+SILVER = "XAGUSD"
+SPX = "US500"
+SP500 = "US500"
+DOW = "US30"
+NASDAQ = "NAS100"
+DAX = "GER40"
+BTC = "BTCUSD"
+ETH = "ETHUSD"
+
+[instruments.XAUUSD]
+kind = "metal"
+data = "GC=F"          # COMEX gold futures: close to spot, with a small premium
+quote = "USD"
+pip = 0.10
+contract = 100         # ounces
+decimals = 2
+
+[instruments.XAGUSD]
+kind = "metal"
+data = "SI=F"
+quote = "USD"
+pip = 0.01
+contract = 5000        # ounces
+decimals = 3
+
+[instruments.US500]
+kind = "index"
+data = "^GSPC"
+quote = "USD"
+pip = 1.0
+contract = 1
+decimals = 1
+
+[instruments.US30]
+kind = "index"
+data = "^DJI"
+quote = "USD"
+pip = 1.0
+contract = 1
+decimals = 1
+
+[instruments.NAS100]
+kind = "index"
+data = "^NDX"
+quote = "USD"
+pip = 1.0
+contract = 1
+decimals = 1
+
+[instruments.GER40]
+kind = "index"
+data = "^GDAXI"
+quote = "EUR"
+pip = 1.0
+contract = 1
+decimals = 1
+
+[instruments.BTCUSD]
+kind = "crypto"
+data = "BTC-USD"
+quote = "USD"
+pip = 1.0
+contract = 1
+decimals = 2
+lot_step = 0.001
+
+[instruments.ETHUSD]
+kind = "crypto"
+data = "ETH-USD"
+quote = "USD"
+pip = 0.1
+contract = 1
+decimals = 2
+lot_step = 0.001

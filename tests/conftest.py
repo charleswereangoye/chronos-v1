@@ -58,3 +58,14 @@ def _default_llm_config(monkeypatch, tmp_path):
     llm_config.load.cache_clear()
     yield
     llm_config.load.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def _default_markets_config(monkeypatch, tmp_path):
+    """Tests use config/markets.toml only, never the owner's config/markets.local.toml."""
+    from agents.forex_agent import instruments
+
+    monkeypatch.setenv("CHRONOS_MARKETS_CONFIG", str(tmp_path / "no-local-markets.toml"))
+    instruments.config.cache_clear()
+    yield
+    instruments.config.cache_clear()

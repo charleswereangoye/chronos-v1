@@ -1,24 +1,15 @@
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, ClassVar
+from typing import Any
 
 import numpy as np
-import requests
 
+from agents.forex_agent import instruments, market_data
+from agents.forex_agent.market_data import Candle, MarketData
 from shared.base_agent import AgentResult, AgentStatus, BaseAgent
 
 logger = logging.getLogger("RegimeAnalyzer")
-
-
-@dataclass
-class Candle:
-    timestamp: int
-    open: float
-    high: float
-    low: float
-    close: float
-    volume: float = 0.0
 
 
 @dataclass
@@ -55,23 +46,9 @@ class RegimeAnalyzer(BaseAgent):
     Identifies active institutional market sessions (London Open, NY Open, Overlap).
     """
 
-    PAIR_TICKER_MAP: ClassVar[dict[str, str]] = {
-        "EURUSD": "EURUSD=X",
-        "GBPUSD": "GBPUSD=X",
-        "USDJPY": "USDJPY=X",
-        "AUDUSD": "AUDUSD=X",
-        "USDCAD": "USDCAD=X",
-        "USDCHF": "USDCHF=X",
-        "NZDUSD": "NZDUSD=X",
-        "EURGBP": "EURGBP=X",
-        "EURJPY": "EURJPY=X",
-        "GBPJPY": "GBPJPY=X",
-        "XAUUSD": "GC=F",
-        "GOLD": "GC=F",
-    }
-
-    def __init__(self, name: str = "RegimeAnalyzer"):
+    def __init__(self, name: str = "RegimeAnalyzer", data: MarketData | None = None):
         super().__init__(name=name)
+        self.data = data or market_data.source()
 
     @staticmethod
     def identify_market_sessions(
@@ -173,103 +150,14 @@ class RegimeAnalyzer(BaseAgent):
             "is_overlap": is_overlap,
         }
 
-    def fetch_yahoo_candles(
-        self, pair: str, interval: str = "1h", range_period: str = "5d"
-    ) -> list[Candle]:
-        """Fetches free real-time OHLCV candles from Yahoo Finance."""
-        ticker = self.PAIR_TICKER_MAP.get(
-            pair.upper().replace("/", "").replace("_", ""), f"{pair}=X"
-        )
-        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?interval={interval}&range={range_period}"
-        headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ChronosQuant/1.0"
-        }
-
+    def fetch_candles(self, pair: str, interval: str = "1h", range_period: str = "5d") -> list[Candle]:
+        """Live candles from the configured source (config/markets.toml). [] if none: never invented."""
         try:
-            resp = requests.get(url, headers=headers, timeout=6.0)
-            if resp.status_code == 200:
-                payload = resp.json()
-                results = payload.get("chart", {}).get("result")
-                if results and len(results) > 0:
-                    data = results[0]
-                    timestamps = data.get("timestamp", [])
-                    quote = data.get("indicators", {}).get("quote", [{}])[0]
-                    opens = quote.get("open", [])
-                    highs = quote.get("high", [])
-                    lows = quote.get("low", [])
-                    closes = quote.get("close", [])
-                    volumes = quote.get("volume", [])
-
-                    candles = []
-                    for i in range(len(timestamps)):
-                        if (
-                            opens[i] is not None
-                            and highs[i] is not None
-                            and lows[i] is not None
-                            and closes[i] is not None
-                        ):
-                            candles.append(
-                                Candle(
-                                    timestamp=timestamps[i],
-                                    open=float(opens[i]),
-                                    high=float(highs[i]),
-                                    low=float(lows[i]),
-                                    close=float(closes[i]),
-                                    volume=float(volumes[i]) if volumes and volumes[i] is not None else 0.0,
-                                )
-                            )
-                    if candles:
-                        return candles
-        except Exception as e:  # noqa: BLE001
-            self.logger.warning(
-                f"Failed to fetch Yahoo candles for {pair} ({interval}): {e}"
-            )
-
-        # Fail closed: never substitute synthetic prices for live market data.
-        return []
-
-    def _generate_fallback_candles(
-        self, pair: str, count: int = 50, interval_seconds: int = 3600
-    ) -> list[Candle]:
-        """Generates deterministic synthetic candles. TEST FIXTURES ONLY: never used for live analysis."""
-        base_prices = {
-            "EURUSD": 1.0850,
-            "GBPUSD": 1.2950,
-            "USDJPY": 152.00,
-            "XAUUSD": 2650.00,
-            "AUDUSD": 0.6650,
-        }
-        clean_pair = pair.upper().replace("/", "").replace("_", "")
-        base_price = base_prices.get(clean_pair, 1.1000)
-        base_vol = 0.0015 if "JPY" not in clean_pair and "XAU" not in clean_pair else 0.25
-        vol = base_vol * 0.5 if interval_seconds < 3600 else base_vol
-
-        candles = []
-        now_ts = int(datetime.now(timezone.utc).timestamp())
-        price = base_price
-
-        for i in range(count):
-            t = now_ts - (count - i) * interval_seconds
-            # Deterministic wave
-            drift = np.sin(i / 5.0) * vol * 0.5
-            noise = np.cos(i / 3.0) * vol * 0.2
-            c_open = price
-            c_close = c_open + drift + noise
-            c_high = max(c_open, c_close) + abs(vol * 0.4)
-            c_low = min(c_open, c_close) - abs(vol * 0.4)
-            candles.append(
-                Candle(
-                    timestamp=t,
-                    open=c_open,
-                    high=c_high,
-                    low=c_low,
-                    close=c_close,
-                    volume=1000.0,
-                )
-            )
-            price = c_close
-
-        return candles
+            inst = instruments.lookup(pair)
+        except instruments.UnknownSymbol as e:
+            self.logger.warning(str(e))
+            return []
+        return self.data.candles(inst, interval, range_period)
 
     @staticmethod
     def calculate_ema(prices: np.ndarray, period: int) -> np.ndarray:
@@ -476,7 +364,7 @@ class RegimeAnalyzer(BaseAgent):
                 for c in candles_15m_raw
             ]
         elif is_gold or payload.get("mode") == "day_trade" or payload.get("include_15m", False):
-            candles_15m = self.fetch_yahoo_candles(pair=pair, interval="15m", range_period="2d")
+            candles_15m = self.fetch_candles(pair=pair, interval="15m", range_period="2d")
         else:
             candles_15m = []
 
@@ -494,7 +382,7 @@ class RegimeAnalyzer(BaseAgent):
                 for c in candles_1h_raw
             ]
         else:
-            candles_1h = self.fetch_yahoo_candles(pair=pair, interval="1h", range_period="5d")
+            candles_1h = self.fetch_candles(pair=pair, interval="1h", range_period="5d")
 
         candles_4h_raw = payload.get("candles_4h")
         if candles_4h_raw is not None:

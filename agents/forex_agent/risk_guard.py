@@ -3,6 +3,8 @@ import math
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
+from agents.forex_agent import instruments
+from agents.forex_agent.instruments import Instrument
 from shared.base_agent import AgentResult, AgentStatus, BaseAgent
 
 logger = logging.getLogger("RiskGuard")
@@ -35,7 +37,7 @@ class RiskValidationResult:
             "max_risk_dollars": round(self.max_risk_dollars, 2),
             "actual_risk_dollars": round(self.actual_risk_dollars, 2),
             "actual_risk_pct": round(self.actual_risk_pct, 3),
-            "recommended_lots": round(self.recommended_lots, 2),
+            "recommended_lots": round(self.recommended_lots, 3),
             "rejection_reasons": self.rejection_reasons,
         }
 
@@ -56,21 +58,16 @@ class RiskGuard(BaseAgent):
         super().__init__(name=name)
 
     @staticmethod
-    def get_pip_specs(pair: str, current_price: float = 1.0) -> tuple[float, float]:
-        """Returns (pip_size, pip_value_per_standard_lot_usd) for the asset."""
-        clean = pair.upper().replace("/", "").replace("_", "")
-        if "XAU" in clean or "GOLD" in clean:
-            # Gold: 1 pip = $0.10, standard 100oz contract = $10 per 0.10 move ($100 / point)
-            return 0.10, 10.0
-        elif "JPY" in clean:
-            # JPY pairs: 1 pip = 0.01; pip value in USD = 1000 / USDJPY rate (~$6.50 - $10)
-            pip_size = 0.01
-            jpy_rate = current_price if current_price > 10.0 else 150.0
-            pip_value = 1000.0 / jpy_rate
-            return pip_size, pip_value
-        else:
-            # Standard FX pairs (EURUSD, GBPUSD, AUDUSD): 1 pip = 0.0001, $10 per pip on 100k lot
-            return 0.0001, 10.0
+    def pip_value(pair: str, price: float, account: str | None = None, latest_price=None) -> tuple[Instrument, float]:
+        """(instrument, value of a one-pip move on 1.00 lot in the account currency).
+
+        Raises UnknownSymbol for a symbol with no spec, ValueError if a needed
+        currency conversion has no price.
+        """
+        inst = instruments.lookup(pair)
+        account = (account or instruments.account_currency()).upper()
+        rate = instruments.quote_to_account_rate(inst, price, account, latest_price or (lambda symbol: None))
+        return inst, inst.pip_value_per_lot() * rate
 
     def validate_setup(
         self,
@@ -80,6 +77,8 @@ class RiskGuard(BaseAgent):
         target_price: float,
         account_balance: float = 10000.0,
         pair: str = "EURUSD",
+        account_currency: str | None = None,
+        latest_price=None,
     ) -> RiskValidationResult:
         """Mathematically verifies strict risk compliance against unbreakable bounds."""
         rejection_reasons: list[str] = []
@@ -108,8 +107,14 @@ class RiskGuard(BaseAgent):
                 rejection_reasons=rejection_reasons,
             )
 
-        pip_size, pip_value_usd = self.get_pip_specs(pair, current_price=entry_price)
         max_risk_dollars = account_balance * self.MAX_ACCOUNT_RISK_RATIO
+        try:
+            inst, pip_value_usd = self.pip_value(pair, entry_price, account_currency, latest_price)
+            pip_size, lot_step = inst.pip, inst.lot_step
+        except (instruments.UnknownSymbol, ValueError) as e:
+            # No spec or no conversion rate: the setup can't be sized, so it can't be approved
+            rejection_reasons.append(f"Cannot size {pair}: {e}")
+            inst, pip_value_usd, pip_size, lot_step = None, 0.0, 1.0, 0.01
 
         # Directional Geometry & Distance Checks
         if dir_clean in ("BUY", "LONG", "BULLISH"):
@@ -166,18 +171,19 @@ class RiskGuard(BaseAgent):
             )
 
         # Unbreakable Rule 2: Maximum 1% Account Risk Position Sizing
-        if risk_pips > 0:
+        if risk_pips > 0 and pip_value_usd > 0:
             raw_lot_size = max_risk_dollars / (risk_pips * pip_value_usd)
-            # Round down to 2 decimal places to strictly never exceed 1% risk
-            recommended_lots = math.floor(raw_lot_size * 100.0) / 100.0
+            # Round down to the broker's lot step so the risk never exceeds the ceiling
+            steps = math.floor(round(raw_lot_size / lot_step, 6))
+            recommended_lots = round(steps * lot_step, 6)
 
-            if recommended_lots < 0.01:
-                # Even the micro-lot threshold of 0.01 exceeds 1% risk
-                micro_risk_dollars = 0.01 * risk_pips * pip_value_usd
+            if recommended_lots < lot_step:
+                # Even the smallest lot exceeds the risk ceiling
+                micro_risk_dollars = lot_step * risk_pips * pip_value_usd
                 micro_risk_pct = (micro_risk_dollars / account_balance) * 100.0
                 rejection_reasons.append(
                     f"UNBREAKABLE BOUND VIOLATION: Stop loss distance ({risk_pips:.1f} pips) "
-                    f"would risk {micro_risk_pct:.2f}% even at minimum broker lot size (0.01 lots), "
+                    f"would risk {micro_risk_pct:.2f}% even at the smallest lot ({lot_step} lots), "
                     f"exceeding the strict 1.0% account ceiling (${max_risk_dollars:.2f})."
                 )
                 recommended_lots = 0.0
@@ -224,6 +230,7 @@ class RiskGuard(BaseAgent):
             target_price=target,
             account_balance=balance,
             pair=pair,
+            latest_price=payload.get("latest_price"),  # symbol -> price, for currency conversion
         )
 
         return AgentResult(
