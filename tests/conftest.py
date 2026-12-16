@@ -63,7 +63,7 @@ def _default_llm_config(monkeypatch, tmp_path):
 @pytest.fixture(autouse=True)
 def _default_markets_config(monkeypatch, tmp_path):
     """Tests use config/markets.toml only, never the owner's config/markets.local.toml."""
-    from agents.forex_agent import instruments
+    from agents.markets_agent import instruments
 
     monkeypatch.setenv("CHRONOS_MARKETS_CONFIG", str(tmp_path / "no-local-markets.toml"))
     instruments.config.cache_clear()
@@ -74,7 +74,7 @@ def _default_markets_config(monkeypatch, tmp_path):
 @pytest.fixture(autouse=True)
 def _example_strategy(monkeypatch):
     """Tests use the shipped example strategy, never the owner's config/strategy.toml."""
-    from agents.forex_agent import strategy
+    from agents.markets_agent import strategy
 
     monkeypatch.setenv("CHRONOS_STRATEGY", str(strategy.EXAMPLE_PATH))
     strategy.load_strategy.cache_clear()

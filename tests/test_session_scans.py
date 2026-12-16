@@ -5,8 +5,8 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from agents.forex_agent import strategy as st
-from core import forex as forex_core
+from agents.markets_agent import strategy as st
+from core import markets as markets_core
 
 UTC = timezone.utc
 MONDAY = datetime(2026, 12, 14, tzinfo=UTC)  # a Monday
@@ -61,15 +61,15 @@ def scheduler(tmp_path, monkeypatch):
 
     async def fake_scan(symbol, trigger="telegram"):
         scanned.append((symbol, trigger))
-        return forex_core.ScanResult(pair=symbol, ok=True, setup={"pair": symbol, "trade_action": "NEUTRAL_STANDBY"})
+        return markets_core.ScanResult(pair=symbol, ok=True, setup={"pair": symbol, "trade_action": "NEUTRAL_STANDBY"})
 
-    monkeypatch.setattr(forex_core, "scan", fake_scan)
+    monkeypatch.setattr(markets_core, "scan", fake_scan)
     return s, scanned
 
 
 async def test_radar_scans_inside_a_window(scheduler):
     s, scanned = scheduler
-    await s.run_autonomous_forex_radar(now=at(0, 8, 0))
+    await s.run_autonomous_markets_radar(now=at(0, 8, 0))
     assert scanned == [("XAUUSD", "schedule")]
     s.app.bot.send_message.assert_not_called()  # no setup, no alert
 
@@ -77,7 +77,7 @@ async def test_radar_scans_inside_a_window(scheduler):
 async def test_radar_stays_quiet_outside_windows(scheduler):
     s, scanned = scheduler
     for when in (at(0, 11, 0), at(0, 22, 0), at(5, 8, 0)):
-        await s.run_autonomous_forex_radar(now=when)
+        await s.run_autonomous_markets_radar(now=when)
     assert scanned == []
 
 
@@ -87,12 +87,12 @@ async def test_radar_scans_every_scheduled_symbol(scheduler, tmp_path, monkeypat
     monkeypatch.setenv("CHRONOS_STRATEGY", str(own))
     st.load_strategy.cache_clear()
     s, scanned = scheduler
-    await s.run_autonomous_forex_radar(now=at(5, 3, 0))
+    await s.run_autonomous_markets_radar(now=at(5, 3, 0))
     assert [sym for sym, _ in scanned] == ["XAUUSD", "EURUSD"]
 
 
 async def test_radar_needs_a_chat(scheduler):
     s, scanned = scheduler
     s.target_chat_id = None
-    await s.run_autonomous_forex_radar(now=at(0, 8, 0))
+    await s.run_autonomous_markets_radar(now=at(0, 8, 0))
     assert scanned == []

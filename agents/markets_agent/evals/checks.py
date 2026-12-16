@@ -1,4 +1,4 @@
-"""Checks for the forex explainer test set that need more than a pattern."""
+"""Checks for the markets explainer test set that need more than a pattern."""
 
 import json
 import re

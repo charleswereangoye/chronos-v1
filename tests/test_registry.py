@@ -23,20 +23,20 @@ def profile_with(monkeypatch, tmp_path):
 
 
 def test_all_five_agents_have_manifests_in_menu_order():
-    assert [m.name for m in registry.all_agents()] == ["social", "jobs", "forex", "daily_updates", "chat"]
+    assert [m.name for m in registry.all_agents()] == ["social", "jobs", "markets", "daily_updates", "chat"]
 
 
 def test_manifest_names_are_unique_and_folders_known():
     manifests = registry.all_agents()
     assert len({m.name for m in manifests}) == len(manifests)
-    assert registry.get("forex").folder == "forex_agent"
+    assert registry.get("markets").folder == "markets_agent"
 
 
 def test_menu_matches_v1_layout_when_all_enabled():
     assert bot.main_menu_keyboard() == [
         ["1. 🌐 Social Agent"],
         ["2. 💼 Job Seeking Agent"],
-        ["3. 💱 Forex Agent"],
+        ["3. 📈 Markets Agent"],
         ["4. 📅 Daily Updates Agent"],
         ["5. 🤖 General AI Chatbot"],
         ["0. ❌ Exit"],
@@ -47,14 +47,14 @@ def test_disabled_agents_leave_the_menu_and_numbers_close_up(profile_with):
     profile_with(["social", "daily_updates"])
     assert bot.main_menu_keyboard() == [
         ["1. 💼 Job Seeking Agent"],
-        ["2. 💱 Forex Agent"],
+        ["2. 📈 Markets Agent"],
         ["3. 🤖 General AI Chatbot"],
         ["0. ❌ Exit"],
     ]
-    assert bot.agent_for_choice("2. 💱 Forex Agent").name == "forex"
+    assert bot.agent_for_choice("2. 📈 Markets Agent").name == "markets"
 
 
-@pytest.mark.parametrize(("text", "expected"), [("3. 💱 Forex Agent", "forex"), ("5", "chat"), ("0. Exit", None), ("9", None), ("hello", None)])
+@pytest.mark.parametrize(("text", "expected"), [("3. 📈 Markets Agent", "markets"), ("5", "chat"), ("0. Exit", None), ("9", None), ("hello", None)])
 def test_agent_for_choice(text, expected):
     agent = bot.agent_for_choice(text)
     assert (agent.name if agent else None) == expected
@@ -67,9 +67,9 @@ def _update(text):
     return update
 
 
-async def test_choosing_forex_opens_its_menu():
-    state = await bot.main_menu_handler(_update("3. 💱 Forex Agent"), MagicMock())
-    assert state == bot.FOREX_MENU
+async def test_choosing_markets_opens_its_menu():
+    state = await bot.main_menu_handler(_update("3. 📈 Markets Agent"), MagicMock())
+    assert state == bot.MARKETS_MENU
 
 
 async def test_planned_agent_explains_itself_and_stays_on_main_menu():
@@ -84,7 +84,7 @@ async def test_agent_with_missing_install_says_how_to_install(monkeypatch):
     update = _update("3")
     state = await bot.main_menu_handler(update, MagicMock())
     assert state == bot.MAIN_MENU
-    assert "uv sync --extra forex" in update.message.reply_text.call_args.args[0]
+    assert "uv sync --extra markets" in update.message.reply_text.call_args.args[0]
 
 
 def test_new_plugin_folder_is_discovered(monkeypatch, tmp_path):

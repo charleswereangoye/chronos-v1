@@ -56,7 +56,7 @@ model = ""
 default = ["gemini", "groq", "openrouter", "openai", "anthropic", "ollama"]
 
 # Per-task order. Task names are "<agent>.<module>", e.g. "social.creator_agent",
-# "forex.advisor", "jobs.cover_letter_generator". Unlisted tasks use the default.
+# "markets.advisor", "jobs.cover_letter_generator". Unlisted tasks use the default.
 [routing.tasks]
 
 [budget]

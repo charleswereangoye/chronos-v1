@@ -28,9 +28,9 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from agents.forex_agent import detectors as det
-from agents.forex_agent.instruments import Instrument
-from agents.forex_agent.market_data import Candle
+from agents.markets_agent import detectors as det
+from agents.markets_agent.instruments import Instrument
+from agents.markets_agent.market_data import Candle
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 EXAMPLE_PATH = ROOT / "config" / "strategy.example.toml"

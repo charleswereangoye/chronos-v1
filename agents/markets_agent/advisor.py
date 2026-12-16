@@ -1,7 +1,7 @@
 """Explains a setup the strategy engine found, in plain words.
 
 The engine (strategy.py) sets every level. This module only turns its result into
-a short explanation: the LLM writes it from the facts (forex.explain prompt), and
+a short explanation: the LLM writes it from the facts (markets.explain prompt), and
 if no LLM answers, the code writes a plain one itself. Nothing here can change a
 price, so an LLM failure never blocks or alters a setup.
 """
@@ -13,12 +13,12 @@ import logging
 from datetime import UTC, datetime
 from typing import Any
 
-from agents.forex_agent.schemas import Explanation
-from agents.forex_agent.strategy import Setup
+from agents.markets_agent.schemas import Explanation
+from agents.markets_agent.strategy import Setup
 from core.prompts import render
 from shared.llm import generate_json_with_failover
 
-logger = logging.getLogger("ForexAdvisor")
+logger = logging.getLogger("MarketsAdvisor")
 
 
 def _hhmm(ts: int | None) -> str:
@@ -78,13 +78,13 @@ def plain_explanation(setup: Setup, hold_reason: str | None = None) -> str:
     return " ".join(parts)
 
 
-class ForexAdvisor:
+class MarketsAdvisor:
     """Writes the explanation for a setup. Never sets or changes a level."""
 
     def explain(self, setup: Setup, risk: dict[str, Any], hold_reason: str | None = None) -> tuple[str, str]:
         """(explanation, who wrote it: 'llm' or 'code')."""
         f = facts(setup, risk, hold_reason)
-        prompt = render("forex.explain", symbol=setup.symbol, facts=json.dumps(f, indent=2))
+        prompt = render("markets.explain", symbol=setup.symbol, facts=json.dumps(f, indent=2))
         try:
             answer = generate_json_with_failover(prompt_text=prompt, temperature=0.2, max_attempts=2, schema=Explanation)
             thesis = str(answer.get("thesis", "")).strip()

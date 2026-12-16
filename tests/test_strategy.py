@@ -20,10 +20,10 @@ One hand-built bullish scenario, worked out on paper:
 
 import pytest
 
-from agents.forex_agent import strategy as st
-from agents.forex_agent.market_data import Candle
-from agents.forex_agent.risk_guard import RiskGuard
-from tests.forex_scenario import INST, T1H, bias_candles, entry_candles, world, zigzag, zone_candles
+from agents.markets_agent import strategy as st
+from agents.markets_agent.market_data import Candle
+from agents.markets_agent.risk_guard import RiskGuard
+from tests.markets_scenario import INST, T1H, bias_candles, entry_candles, world, zigzag, zone_candles
 
 def cfg(**changes):
     base = st.load_strategy().model_dump()

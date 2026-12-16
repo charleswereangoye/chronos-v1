@@ -65,7 +65,7 @@ def test_all_failing_raises_with_each_reason(fakes):
     fakes(gemini={"ok": False}, groq={"ok": False}, openrouter={"available": False}, openai={"available": False},
           anthropic={"available": False}, ollama={"available": False})
     with pytest.raises(llm.LLMError, match="gemini: gemini down.*groq: groq down"):
-        llm.generate("x", task="forex.advisor")
+        llm.generate("x", task="markets.advisor")
 
 
 def test_nothing_configured_is_its_own_error(fakes):
@@ -126,10 +126,10 @@ def test_shared_helper_tags_the_real_caller(fakes):
     fakes(gemini={}, groq={}, openrouter={}, openai={}, anthropic={}, ollama={})
     from shared import llm as shared_llm
 
-    caller = {"__name__": "agents.forex_agent.advisor", "helper": shared_llm.generate_content_with_failover}
+    caller = {"__name__": "agents.markets_agent.advisor", "helper": shared_llm.generate_content_with_failover}
     exec("def make():\n    return helper('x')", caller)
     assert caller["make"]().text == "hello"
-    assert _calls()[-1]["task"] == "forex.advisor"
+    assert _calls()[-1]["task"] == "markets.advisor"
 
 
 # --- JSON ----------------------------------------------------------------------

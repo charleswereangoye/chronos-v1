@@ -3,11 +3,11 @@
 import pytest
 import requests
 
-from agents.forex_agent import instruments, market_data
-from agents.forex_agent.instruments import UnknownSymbol
-from agents.forex_agent.market_data import Candle, SavedCandles, YahooFinance, parse_yahoo_chart, save_csv
-from agents.forex_agent.regime_analyzer import RegimeAnalyzer
-from agents.forex_agent.risk_guard import RiskGuard
+from agents.markets_agent import instruments, market_data
+from agents.markets_agent.instruments import UnknownSymbol
+from agents.markets_agent.market_data import Candle, SavedCandles, YahooFinance, parse_yahoo_chart, save_csv
+from agents.markets_agent.regime_analyzer import RegimeAnalyzer
+from agents.markets_agent.risk_guard import RiskGuard
 
 RATES = {"JPYUSD": 1 / 150, "GBPUSD": 1.27, "EURUSD": 1.08}
 

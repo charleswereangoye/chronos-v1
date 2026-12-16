@@ -295,15 +295,15 @@ bot = [
     { name = "twifork" },
     { name = "yt-dlp" },
 ]
-forex = [
-    { name = "numpy" },
-]
 jobs = [
     { name = "beautifulsoup4" },
     { name = "colorthief" },
     { name = "jinja2" },
     { name = "playwright" },
     { name = "pypdf" },
+]
+markets = [
+    { name = "numpy" },
 ]
 media = [
     { name = "moviepy" },
@@ -332,14 +332,14 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "beautifulsoup4", marker = "extra == 'jobs'", specifier = ">=4.15,<5" },
-    { name = "chronos", extras = ["forex", "jobs", "social", "media"], marker = "extra == 'bot'" },
+    { name = "chronos", extras = ["markets", "jobs", "social", "media"], marker = "extra == 'bot'" },
     { name = "colorthief", marker = "extra == 'jobs'", specifier = ">=0.2.1,<0.3" },
     { name = "feedparser", specifier = ">=6.0,<7" },
     { name = "google-genai", specifier = ">=3.10,<4" },
     { name = "httpx", specifier = ">=0.28,<1" },
     { name = "jinja2", marker = "extra == 'jobs'", specifier = ">=3.1,<4" },
     { name = "moviepy", marker = "extra == 'media'", specifier = "==2.2.1" },
-    { name = "numpy", marker = "extra == 'forex'", specifier = ">=2.5,<3" },
+    { name = "numpy", marker = "extra == 'markets'", specifier = ">=2.5,<3" },
     { name = "numpy", marker = "extra == 'media'", specifier = ">=2.5,<3" },
     { name = "onnxruntime", marker = "extra == 'models'", specifier = ">=1.20,<2" },
     { name = "pillow", marker = "extra == 'media'", specifier = ">=11.3,<12" },

@@ -1,4 +1,4 @@
-# Markets the forex/markets agent can analyse, and how to size a position in each.
+# Markets the markets agent can analyse, and how to size a position in each.
 #
 # Forex pairs made of two known currencies (EURUSD, GBPJPY, AUDNZD...) work without
 # an entry here. Everything else needs one.

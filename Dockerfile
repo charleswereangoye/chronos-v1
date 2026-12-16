@@ -5,7 +5,7 @@ FROM python:3.12-slim AS build
 COPY --from=ghcr.io/astral-sh/uv:0.5.9 /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
-# Pick agent groups at build time, e.g. --build-arg EXTRAS="forex"
+# Pick agent groups at build time, e.g. --build-arg EXTRAS="markets"
 ARG EXTRAS="bot"
 COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv \

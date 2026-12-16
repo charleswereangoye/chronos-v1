@@ -5,8 +5,8 @@ from typing import Any
 
 import numpy as np
 
-from agents.forex_agent import instruments, market_data
-from agents.forex_agent.market_data import Candle, MarketData
+from agents.markets_agent import instruments, market_data
+from agents.markets_agent.market_data import Candle, MarketData
 from shared.base_agent import AgentResult, AgentStatus, BaseAgent
 
 logger = logging.getLogger("RegimeAnalyzer")

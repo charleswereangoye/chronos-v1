@@ -100,6 +100,12 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX journal_by_outcome ON journal (outcome, shown_at);
     """,
+    # 5: the Forex agent was renamed Markets
+    """
+    UPDATE drafts SET agent = 'markets' WHERE agent = 'forex';
+    UPDATE runs SET agent = 'markets' WHERE agent = 'forex';
+    UPDATE llm_calls SET agent = 'markets', task = 'markets' || substr(task, 6) WHERE agent = 'forex';
+    """,
 ]
 
 _migrated: set[Path] = set()

@@ -19,10 +19,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Install only the agents you run, e.g. `uv sync --extra forex`.
-# The Telegram bot currently imports forex, social and chat at start-up, so it
+# Install only the agents you run, e.g. `uv sync --extra markets`.
+# The Telegram bot currently imports markets, social and chat at start-up, so it
 # needs `bot`. Phase 2 makes those imports lazy so the groups can be mixed freely.
-forex = ["numpy>=2.5,<3"]
+markets = ["numpy>=2.5,<3"]
 jobs = [
     "playwright>=1.66,<2",
     "jinja2>=3.1,<4",
@@ -48,7 +48,7 @@ models = [
     "onnxruntime>=1.20,<2",
     "tokenizers>=0.20,<1",
 ]
-bot = ["chronos[forex,jobs,social,media]"]
+bot = ["chronos[markets,jobs,social,media]"]
 
 [dependency-groups]
 dev = [

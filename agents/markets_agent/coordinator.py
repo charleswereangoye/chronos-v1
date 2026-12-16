@@ -12,26 +12,26 @@ import logging
 from datetime import datetime
 from typing import Any
 
-from agents.forex_agent import instruments, market_data, strategy
-from agents.forex_agent.advisor import ForexAdvisor, plain_explanation
-from agents.forex_agent.calendar_monitor import CalendarMonitor
-from agents.forex_agent.market_data import MarketData
-from agents.forex_agent.regime_analyzer import RegimeAnalyzer
-from agents.forex_agent.risk_guard import RiskGuard
+from agents.markets_agent import instruments, market_data, strategy
+from agents.markets_agent.advisor import MarketsAdvisor, plain_explanation
+from agents.markets_agent.calendar_monitor import CalendarMonitor
+from agents.markets_agent.market_data import MarketData
+from agents.markets_agent.regime_analyzer import RegimeAnalyzer
+from agents.markets_agent.risk_guard import RiskGuard
 from shared.base_agent import AgentResult, AgentStatus, BaseAgent
 
-logger = logging.getLogger("ForexCoordinator")
+logger = logging.getLogger("MarketsCoordinator")
 
 READY = "READY_FOR_HITL_REVIEW"
 
 
-class ForexCoordinator(BaseAgent):
-    def __init__(self, name: str = "ForexCoordinator", data: MarketData | None = None, config: strategy.StrategyConfig | None = None):
+class MarketsCoordinator(BaseAgent):
+    def __init__(self, name: str = "MarketsCoordinator", data: MarketData | None = None, config: strategy.StrategyConfig | None = None):
         super().__init__(name=name)
         self.calendar_monitor = CalendarMonitor()
         self.data = data or market_data.source()
         self.config = config
-        self.advisor = ForexAdvisor()
+        self.advisor = MarketsAdvisor()
         self.risk_guard = RiskGuard()
 
     def _result(self, pair: str, action: str, summary: str, **extra: Any) -> dict[str, Any]:

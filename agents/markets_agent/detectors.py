@@ -22,7 +22,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from agents.forex_agent.market_data import Candle
+from agents.markets_agent.market_data import Candle
 
 Direction = Literal["bullish", "bearish"]
 

@@ -1,4 +1,4 @@
-"""Shape of the answer the forex explainer asks the LLM for."""
+"""Shape of the answer the markets explainer asks the LLM for."""
 
 from pydantic import BaseModel, Field
 

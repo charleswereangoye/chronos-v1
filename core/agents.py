@@ -11,23 +11,23 @@ from functools import cache
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from agents.forex_agent.calendar_monitor import CalendarMonitor
-    from agents.forex_agent.forex_coordinator import ForexCoordinator
+    from agents.markets_agent.calendar_monitor import CalendarMonitor
+    from agents.markets_agent.coordinator import MarketsCoordinator
     from agents.general_chat.chat_agent import ChatAgent
     from agents.social_agent.social_coordinator import SocialAgentCoordinator
     from shared.memory import MemoryManager
 
 
 @cache
-def forex() -> ForexCoordinator:
-    from agents.forex_agent.forex_coordinator import ForexCoordinator
+def markets() -> MarketsCoordinator:
+    from agents.markets_agent.coordinator import MarketsCoordinator
 
-    return ForexCoordinator()
+    return MarketsCoordinator()
 
 
 @cache
 def calendar() -> CalendarMonitor:
-    from agents.forex_agent.calendar_monitor import CalendarMonitor
+    from agents.markets_agent.calendar_monitor import CalendarMonitor
 
     return CalendarMonitor()
 

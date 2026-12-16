@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from core import db, drafts, forex, runs
+from core import db, drafts, markets, runs
 from core import social as social_core
 from shared.base_agent import AgentResult, AgentStatus
 
@@ -51,16 +51,16 @@ def test_draft_lifecycle():
 
 
 def test_expired_drafts_close_themselves():
-    d = drafts.create("forex", "trade_idea", {"pair": "XAUUSD"}, ttl=timedelta(seconds=-1))
+    d = drafts.create("markets", "trade_idea", {"pair": "XAUUSD"}, ttl=timedelta(seconds=-1))
     assert drafts.get_open(d.id) is None
     assert drafts.get(d.id).status == "expired"
-    assert drafts.list_open("forex") == []
+    assert drafts.list_open("markets") == []
 
 
 def test_list_open_newest_first_and_filtered():
     a = drafts.create("social", "news", {})
     b = drafts.create("social", "persona", {})
-    drafts.create("forex", "trade_idea", {})
+    drafts.create("markets", "trade_idea", {})
     assert [d.id for d in drafts.list_open("social")] == [b.id, a.id]
     assert [d.id for d in drafts.list_open("social", "news")] == [a.id]
 
@@ -74,11 +74,11 @@ def test_drafts_survive_a_restart(monkeypatch):
 # --- runs ---------------------------------------------------------------------
 
 async def test_run_success_and_handled_failure():
-    async with runs.record("forex", "scan", trigger="test", input={"pair": "XAUUSD"}) as run:
+    async with runs.record("markets", "scan", trigger="test", input={"pair": "XAUUSD"}) as run:
         run.output = {"trade_action": "NEUTRAL_STANDBY"}
-    async with runs.record("forex", "scan", trigger="test") as run:
+    async with runs.record("markets", "scan", trigger="test") as run:
         run.fail("no candles")
-    latest, first = runs.recent("forex")
+    latest, first = runs.recent("markets")
     assert first["status"] == "succeeded" and first["output"] == {"trade_action": "NEUTRAL_STANDBY"}
     assert first["input"] == {"pair": "XAUUSD"} and first["duration_ms"] >= 0
     assert latest["status"] == "failed" and latest["error"] == "no candles"
@@ -91,7 +91,7 @@ async def test_run_that_raises_is_recorded_and_reraised():
     assert runs.recent("social")[0]["error"] == "RuntimeError: boom"
 
 
-# --- forex trade ideas ----------------------------------------------------------
+# --- market trade ideas ----------------------------------------------------------
 
 class FakeForex:
     def __init__(self, result):
@@ -102,45 +102,45 @@ class FakeForex:
 
 
 async def test_scan_is_recorded_as_a_run(monkeypatch):
-    monkeypatch.setattr(forex.agents, "forex", lambda: FakeForex(AgentResult(status=AgentStatus.SUCCESS, data={"trade_action": "READY_FOR_HITL_REVIEW"})))
-    await forex.scan("XAUUSD", trigger="schedule")
-    run = runs.recent("forex")[0]
+    monkeypatch.setattr(markets.agents, "markets", lambda: FakeForex(AgentResult(status=AgentStatus.SUCCESS, data={"trade_action": "READY_FOR_HITL_REVIEW"})))
+    await markets.scan("XAUUSD", trigger="schedule")
+    run = runs.recent("markets")[0]
     assert run["trigger"] == "schedule" and run["status"] == "succeeded"
     assert run["output"] == {"trade_action": "READY_FOR_HITL_REVIEW"}
 
 
 async def test_failed_scan_is_recorded_as_failed(monkeypatch):
-    monkeypatch.setattr(forex.agents, "forex", lambda: FakeForex(AgentResult(status=AgentStatus.FAILED, error_message="feed down")))
-    await forex.scan("XAUUSD")
-    assert runs.recent("forex")[0]["error"] == "feed down"
+    monkeypatch.setattr(markets.agents, "markets", lambda: FakeForex(AgentResult(status=AgentStatus.FAILED, error_message="feed down")))
+    await markets.scan("XAUUSD")
+    assert runs.recent("markets")[0]["error"] == "feed down"
 
 
 def test_trade_idea_approve_logs_once(monkeypatch):
     logged = []
-    monkeypatch.setattr(forex, "record_approved_setup", lambda setup, idea_id=None: logged.append(setup))
-    idea = forex.save_idea({"pair": "XAUUSD"})
-    assert forex.approve_idea(idea) == {"pair": "XAUUSD"}
-    assert forex.approve_idea(idea) is None  # a second tap does nothing
+    monkeypatch.setattr(markets, "record_approved_setup", lambda setup, idea_id=None: logged.append(setup))
+    idea = markets.save_idea({"pair": "XAUUSD"})
+    assert markets.approve_idea(idea) == {"pair": "XAUUSD"}
+    assert markets.approve_idea(idea) is None  # a second tap does nothing
     assert logged == [{"pair": "XAUUSD"}]
     assert drafts.get(idea).status == "approved"
 
 
 def test_dismissed_idea_cannot_be_approved():
-    idea = forex.save_idea({"pair": "XAUUSD"})
-    forex.dismiss_idea(idea)
+    idea = markets.save_idea({"pair": "XAUUSD"})
+    markets.dismiss_idea(idea)
     assert drafts.get(idea).status == "rejected"
-    assert forex.approve_idea(idea) is None
+    assert markets.approve_idea(idea) is None
 
 
 async def test_approve_button_on_expired_idea_says_so(monkeypatch):
     from orchestrator import telegram_orchestrator as bot
 
-    idea = drafts.create("forex", "trade_idea", {"pair": "XAUUSD"}, ttl=timedelta(seconds=-1)).id
+    idea = drafts.create("markets", "trade_idea", {"pair": "XAUUSD"}, ttl=timedelta(seconds=-1)).id
     edited = AsyncMock()
     monkeypatch.setattr(bot, "safe_edit_message_text", edited)
     update = MagicMock()
     update.callback_query.answer = AsyncMock()
-    update.callback_query.data = f"forex_approve_{idea}"
+    update.callback_query.data = f"markets_approve_{idea}"
     await bot.handle_callback_query(update, MagicMock())
     assert "expired" in edited.call_args.args[1]
 
