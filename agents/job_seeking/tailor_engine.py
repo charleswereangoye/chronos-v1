@@ -3,7 +3,7 @@ import uuid
 import logging
 from playwright.async_api import async_playwright
 from colorthief import ColorThief
-from jinja2 import Environment, FileSystemLoader
+from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 logger = logging.getLogger(__name__)
 
@@ -13,7 +13,10 @@ class TailorEngine:
         self.output_dir = os.path.join(os.path.dirname(__file__), 'state', 'output')
         os.makedirs(self.output_dir, exist_ok=True)
         
-        self.jinja_env = Environment(loader=FileSystemLoader(self.template_dir))
+        # Autoescape: CV text partly comes from the LLM and scraped job pages, so it must never become HTML/JS
+        self.jinja_env = Environment(
+            loader=FileSystemLoader(self.template_dir), autoescape=select_autoescape(["html"])
+        )
 
     async def get_brand_color(self, url: str) -> str:
         """

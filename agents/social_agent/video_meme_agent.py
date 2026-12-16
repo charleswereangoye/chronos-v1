@@ -10,8 +10,8 @@ logger = get_logger("VideoMemeAgent")
 
 class VideoMemeAgent:
     def __init__(self):
-        self.base_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "assets", "video_templates")
-        
+        pass
+
     def generate_meme_content(self, emotion_category: str) -> dict:
         logger.info(f"Generating meme content for emotion: {emotion_category}")
         prompt = f"""
@@ -59,25 +59,15 @@ class VideoMemeAgent:
             return fallback
 
     def select_template(self, emotion_category: str = "general") -> str:
-        emotion_dir = os.path.join(self.base_dir, emotion_category)
-        if not os.path.exists(emotion_dir):
-            emotion_dir = os.path.join(self.base_dir, "general")
-            
-        videos = []
-        if os.path.exists(emotion_dir):
-            videos = [f for f in os.listdir(emotion_dir) if f.endswith('.mp4')]
-            
-        if not videos:
-            logger.warning("No video templates found in assets category. Checking base assets...")
-            root_assets = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "assets")
-            if os.path.exists(root_assets):
-                videos = [f for f in os.listdir(root_assets) if f.endswith('.mp4')]
-                if videos:
-                    return os.path.join(root_assets, random.choice(videos))
-            logger.error("No video templates found anywhere in assets!")
-            return ""
-            
-        return os.path.join(emotion_dir, random.choice(videos))
+        """Pick a template from the media library, preferring ones not used recently."""
+        from core.media import pick_template
+        from shared.memory import MemoryManager
+
+        recently_used = set(MemoryManager().load_history().get("used_video_templates", []))
+        template = pick_template(emotion_category, avoid=recently_used)
+        if not template:
+            logger.error("No video templates in the media library. Save one with the clip tool (/clip).")
+        return template
 
     def render_video(self, header_image_path: str, template_video_path: str) -> str:
         logger.info(f"Rendering video meme using template: {template_video_path}")

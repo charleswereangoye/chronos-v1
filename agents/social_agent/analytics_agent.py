@@ -2,6 +2,7 @@ import os
 import json
 from twikit import Client
 from shared.config import STATE_DIR, STATE_FILE_PATH, X_USERNAME
+from agents.social_agent.strategist_agent import DEFAULT_SCORE, MEME_ARCHETYPES
 from shared.logger import get_logger
 
 logger = get_logger("AnalyticsAgent")
@@ -15,20 +16,10 @@ class AnalyticsAgent:
         
         # Default fallback analytics
         analytics_data = {
-            "best_performing_format": "RELATABLE_MEME_TEXT",
+            "best_performing_format": MEME_ARCHETYPES[0],
             "avg_engagement_rate": 4.2,
             "top_post_id": "12345",
-            "format_scores": {
-                "RELATABLE_MEME_TEXT": 85,
-                "SARCASM_HOT_TAKE": 70,
-                "ENGAGEMENT_QUESTION": 90,
-                "RAW_FRIEND_ADVICE": 60,
-                "EXHAUSTED_TRADER": 50,
-                "FRIENDLY_MENTOR": 50,
-                "GROUNDED_PHILOSOPHER": 50,
-                "HYPED_ANALYST": 50,
-                "SARCASTIC_REALIST": 50
-            }
+            "format_scores": {name: DEFAULT_SCORE for name in MEME_ARCHETYPES},
         }
         
         try:
@@ -37,6 +28,11 @@ class AnalyticsAgent:
                     analytics_data = json.load(f)
         except Exception as e:
             logger.warning(f"Could not read analytics.json, using defaults: {e}")
+
+        # Older analytics files scored style names the Strategist never used. Keep only
+        # the real styles, so the scores actually steer what gets posted.
+        scores = analytics_data.get("format_scores", {})
+        analytics_data["format_scores"] = {name: scores.get(name, DEFAULT_SCORE) for name in MEME_ARCHETYPES}
             
         current_engagement = 0
         try:

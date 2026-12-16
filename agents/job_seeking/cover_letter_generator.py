@@ -2,7 +2,7 @@ import os
 import uuid
 import logging
 from playwright.async_api import async_playwright
-from jinja2 import Template
+from jinja2 import Environment
 from agents.job_seeking.profile_synthesizer import ProfileSynthesizer
 from agents.job_seeking.html_cleaner import clean_html_to_text
 from shared.llm import generate_content_with_failover
@@ -73,6 +73,12 @@ COVER_LETTER_HTML_TEMPLATE = """
 </body>
 </html>
 """
+
+def render_letter_html(letter_text: str, candidate_data: dict, color_hex: str = "#0F52BA") -> str:
+    """The cover letter as HTML. Autoescaped: the body is LLM output and must never become HTML/JS."""
+    template = Environment(autoescape=True).from_string(COVER_LETTER_HTML_TEMPLATE)
+    return template.render(candidate=candidate_data, letter_body=letter_text, dynamic_color=color_hex)
+
 
 class CoverLetterGenerator:
     def __init__(self):
@@ -233,12 +239,7 @@ Write the complete natural cover letter text:
         pdf_filename = f"{safe_company_name}_cover_letter.pdf"
         output_path = os.path.join(self.output_dir, pdf_filename)
         
-        template = Template(COVER_LETTER_HTML_TEMPLATE)
-        html_rendered = template.render(
-            candidate=candidate_data,
-            letter_body=letter_text,
-            dynamic_color=color_hex
-        )
+        html_rendered = render_letter_html(letter_text, candidate_data, color_hex)
         
         try:
             async with async_playwright() as p:

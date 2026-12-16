@@ -39,17 +39,17 @@ Output ONLY a JSON object:
 }}
 """
         
+        # No "pass" fallback: if the critic can't run, the draft is marked unreviewed, never approved.
         try:
-            result = generate_json_with_failover(
-                prompt_text=prompt,
-                max_attempts=2,
-                default_fallback={"pass": True, "feedback": ""}
-            )
-            if result.get("pass"):
-                logger.info("Critic Agent: Content PASSED (Valid meme format).")
-            else:
-                logger.warning(f"Critic Agent: Content FAILED. Feedback: {result.get('feedback')}")
-            return result
+            result = generate_json_with_failover(prompt_text=prompt, max_attempts=2)
         except Exception as e:
-            logger.warning(f"Critic evaluation encountered exception: {e}, defaulting to PASS.")
-            return {"pass": True, "feedback": ""}
+            logger.warning(f"Critic unavailable ({e}); the draft will be flagged as not reviewed.")
+            return {"pass": False, "feedback": "", "unavailable": True}
+        if not isinstance(result, dict) or not isinstance(result.get("pass"), bool):
+            logger.warning(f"Critic returned an unusable verdict: {result!r}")
+            return {"pass": False, "feedback": "", "unavailable": True}
+        if result["pass"]:
+            logger.info("Critic Agent: Content PASSED (Valid meme format).")
+        else:
+            logger.warning(f"Critic Agent: Content FAILED. Feedback: {result.get('feedback')}")
+        return {"pass": result["pass"], "feedback": result.get("feedback", ""), "unavailable": False}
