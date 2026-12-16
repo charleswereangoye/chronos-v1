@@ -8,6 +8,7 @@ result is a dict for the Telegram card, the journal and the scheduler.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime
 from typing import Any
@@ -26,8 +27,13 @@ READY = "READY_FOR_HITL_REVIEW"
 
 
 class MarketsCoordinator(BaseAgent):
-    def __init__(self, name: str = "MarketsCoordinator", data: MarketData | None = None, config: strategy.StrategyConfig | None = None):
+    def __init__(self, name: str = "MarketsCoordinator", data: MarketData | None = None,
+                 config: strategy.StrategyConfig | None = None, charts: bool | None = None):
+        import os
+
         super().__init__(name=name)
+        # Chart images: on unless MARKET_CHARTS=off (or charts=False)
+        self.charts = charts if charts is not None else os.getenv("MARKET_CHARTS", "on").strip().lower() not in ("off", "0", "false", "no")
         self.calendar_monitor = CalendarMonitor()
         self.data = data or market_data.source()
         self.config = config
@@ -87,7 +93,10 @@ class MarketsCoordinator(BaseAgent):
         }
 
         # 2. Candles for every timeframe the strategy uses
-        candles = market_data.fetch_timeframes(self.data, inst, cfg.needed_timeframes())
+        # The download blocks: keep it off the bot's event loop
+        candles = await asyncio.to_thread(market_data.fetch_timeframes, self.data, inst, cfg.needed_timeframes())
+        used = self.data.used_for(pair) if hasattr(self.data, "used_for") else [getattr(self.data, "name", "")]
+        common["price_source"] = ", ".join(market_data.LABELS.get(n, n) for n in used if n)
         missing = [tf for tf in (cfg.timeframes.entry, cfg.timeframes.bias) if not candles.get(tf)]
         if missing:
             return self._result(pair, "DATA_UNAVAILABLE", f"NO ANALYSIS: no live {', '.join(missing)} candles from the price source", **common)
@@ -99,8 +108,10 @@ class MarketsCoordinator(BaseAgent):
             bias = (found.bias or "NEUTRAL").upper()
             action = "DEFENSIVE_HOLD" if hold else "NEUTRAL_STANDBY"
             summary = f"HOLD: {hold_reason}" if hold else f"STANDBY: {found.reason}"
-            return self._result(pair, action, summary, market_bias=bias, current_price=price,
-                                thesis=f"No setup: {found.reason}.", no_setup_reason=found.reason, **common)
+            result = self._result(pair, action, summary, market_bias=bias, current_price=price,
+                                  thesis=f"No setup: {found.reason}.", no_setup_reason=found.reason,
+                                  decimals=inst.decimals, **common)
+            return await self._with_chart(result, candles[cfg.timeframes.entry], cfg.timeframes.entry, inst.decimals)
 
         # 4. Risk check for the plan (split entries, reward to risk on target 2)
         plan = self.risk_guard.validate_plan(
@@ -129,7 +140,7 @@ class MarketsCoordinator(BaseAgent):
         else:
             thesis, by = plain_explanation(found, hold_reason), "code"
 
-        return self._result(
+        result = self._result(
             pair, action, summary,
             market_bias=found.direction.upper(),
             current_price=price,
@@ -148,6 +159,16 @@ class MarketsCoordinator(BaseAgent):
             decimals=inst.decimals,
             **common,
         )
+        return await self._with_chart(result, candles[cfg.timeframes.entry], cfg.timeframes.entry, inst.decimals)
+
+    async def _with_chart(self, result: dict[str, Any], candles, timeframe: str, decimals: int) -> dict[str, Any]:
+        """Add a chart image of the scan (chart_path), drawn from the same candles. Optional."""
+        if not self.charts:
+            return result
+        from agents.markets_agent import chart
+
+        result["chart_path"] = await asyncio.to_thread(chart.chart_for_scan, result["pair"], candles, result, timeframe, decimals)
+        return result
 
     async def execute(self, payload: dict[str, Any] | None = None) -> AgentResult:
         payload = payload or {}

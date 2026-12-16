@@ -11,7 +11,7 @@ import pytest
 _SECRET_PREFIXES = (
     "GEMINI_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY", "ANTHROPIC_API_KEY",
     "META_", "X_PASSWORD", "TELEGRAM_BOT_TOKEN", "GITHUB_PAT", "GITHUB_TOKEN", "LINKEDIN_PASSWORD",
-    "IMAP_", "CALENDAR_ICS_URL", "SMTP_", "BRIEFING_TIMEZONE", "REMINDER_", "VOICE_NOTES",
+    "IMAP_", "CALENDAR_ICS_URL", "SMTP_", "BRIEFING_TIMEZONE", "REMINDER_", "VOICE_NOTES", "TWELVEDATA_API_KEY", "JOOBLE_API_KEY",
 )
 
 
@@ -81,3 +81,9 @@ def _example_strategy(monkeypatch):
     strategy.load_strategy.cache_clear()
     yield
     strategy.load_strategy.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def _no_chart_rendering(monkeypatch):
+    """Scans in tests don't launch a browser to draw charts; the chart tests switch it on."""
+    monkeypatch.setenv("MARKET_CHARTS", "off")
