@@ -173,9 +173,22 @@ def test_regime_analyzer_market_sessions():
     assert "Asian Session" in s_asian["active_sessions"]
 
 
+def _wave_candles(count=60, price=1.0850, vol=0.0015):
+    """Deterministic synthetic candles (a sine wave) for indicator tests."""
+    import math
+
+    candles = []
+    for i in range(count):
+        close = price + math.sin(i / 5.0) * vol * 0.5 + math.cos(i / 3.0) * vol * 0.2
+        candles.append(Candle(timestamp=1_789_000_000 + i * 3600, open=price, high=max(price, close) + vol * 0.4,
+                              low=min(price, close) - vol * 0.4, close=close, volume=1000.0))
+        price = close
+    return candles
+
+
 def test_regime_analyzer_deterministic_indicators():
     analyzer = RegimeAnalyzer()
-    candles = analyzer._generate_fallback_candles(pair="EURUSD", count=60)
+    candles = _wave_candles(60)
     assert len(candles) == 60
 
     # ATR test
@@ -358,7 +371,7 @@ def _synthetic_candles(pair, interval="1h", range_period="5d", n=120, start=1.08
 
 @pytest.mark.asyncio
 async def test_forex_coordinator_defensive_hold_pipeline(monkeypatch):
-    monkeypatch.setattr(RegimeAnalyzer, "fetch_yahoo_candles", lambda self, pair, interval="1h", range_period="5d": _synthetic_candles(pair, interval, range_period))
+    monkeypatch.setattr(RegimeAnalyzer, "fetch_candles", lambda self, pair, interval="1h", range_period="5d": _synthetic_candles(pair, interval, range_period))
     coordinator = ForexCoordinator()
     ref_time = datetime(2026, 9, 11, 14, 0, tzinfo=timezone.utc)
     injected_events = [
@@ -387,7 +400,7 @@ async def test_forex_coordinator_defensive_hold_pipeline(monkeypatch):
 @pytest.mark.xfail(strict=True, reason="Levels still come from the LLM; rewritten in step D4 when code finds them")
 @pytest.mark.asyncio
 async def test_forex_coordinator_approved_pipeline(monkeypatch):
-    monkeypatch.setattr(RegimeAnalyzer, "fetch_yahoo_candles", lambda self, pair, interval="1h", range_period="5d": _synthetic_candles(pair, interval, range_period))
+    monkeypatch.setattr(RegimeAnalyzer, "fetch_candles", lambda self, pair, interval="1h", range_period="5d": _synthetic_candles(pair, interval, range_period))
     coordinator = ForexCoordinator()
     ref_time = datetime(2026, 9, 11, 14, 0, tzinfo=timezone.utc)
 

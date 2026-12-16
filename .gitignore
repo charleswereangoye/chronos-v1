@@ -80,3 +80,4 @@ config/profile.toml
 # Runtime data: database, artifacts
 data/
 config/llm.local.toml
+config/markets.local.toml

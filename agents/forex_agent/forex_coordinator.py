@@ -120,6 +120,7 @@ class ForexCoordinator(BaseAgent):
                 "stop_loss": stop_loss,
                 "target_price": target_price,
                 "account_balance": account_balance,
+                "latest_price": self.regime_analyzer.data.last_price,
             }
         )
         risk_data = risk_res.data.get("validation", {}) if risk_res.is_success else {}
