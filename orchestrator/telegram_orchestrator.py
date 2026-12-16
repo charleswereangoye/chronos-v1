@@ -25,6 +25,7 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from shared.config import TELEGRAM_BOT_TOKEN, OWNER_TELEGRAM_ID
 from core import agents
 from core import forex as forex_core
+from core import registry
 from orchestrator.scheduler import AutonomousScheduler
 
 logging.basicConfig(
@@ -178,14 +179,24 @@ FOREX_CUSTOM_PAIR = 30
 CHAT_MENU = 31
 
 # Keyboards
-main_menu_keyboard = [
-    ["1. 🌐 Social Agent"],
-    ["2. 💼 Job Seeking Agent"],
-    ["3. 💱 Forex Agent"],
-    ["4. 📅 Daily Updates Agent"],
-    ["5. 🤖 General AI Chatbot"],
-    ["0. ❌ Exit"],
-]
+def main_menu_agents():
+    """Agents in the main menu, in order: every agent not switched off in the profile."""
+    return registry.enabled_agents()
+
+
+def main_menu_keyboard():
+    rows = [[f"{i}. {m.label}"] for i, m in enumerate(main_menu_agents(), start=1)]
+    return rows + [["0. ❌ Exit"]]
+
+
+def agent_for_choice(text: str):
+    """Map a main-menu choice ("3. 💱 Forex Agent" or "3") to its agent manifest."""
+    number = text.strip().split(".", 1)[0].strip()
+    if not number.isdigit() or number == "0":
+        return None
+    agents = main_menu_agents()
+    index = int(number) - 1
+    return agents[index] if 0 <= index < len(agents) else None
 
 forex_menu_keyboard = [
     ["1. 🥇 Analyze Gold (XAUUSD) — Intraday / Day Trade"],
@@ -288,7 +299,7 @@ async def handle_clip_type(update, context):
     else:
         await update.message.reply_text(
             "🚫 Canceled clip download.",
-            reply_markup=ReplyKeyboardMarkup(main_menu_keyboard, resize_keyboard=True),
+            reply_markup=ReplyKeyboardMarkup(main_menu_keyboard(), resize_keyboard=True),
         )
         return MAIN_MENU
 
@@ -343,12 +354,12 @@ async def execute_clip_download(update, context, is_clip):
     if is_clip:
         await update.message.reply_text(
             f"⏳ Clipping from {start_time} to {end_time}... Please wait.",
-            reply_markup=ReplyKeyboardMarkup(main_menu_keyboard, resize_keyboard=True),
+            reply_markup=ReplyKeyboardMarkup(main_menu_keyboard(), resize_keyboard=True),
         )
     else:
         await update.message.reply_text(
             "⏳ Downloading full video... Please wait.",
-            reply_markup=ReplyKeyboardMarkup(main_menu_keyboard, resize_keyboard=True),
+            reply_markup=ReplyKeyboardMarkup(main_menu_keyboard(), resize_keyboard=True),
         )
 
     target_dir = os.path.join(os.getcwd(), "agents", "social_agent", "state", "output")
@@ -431,7 +442,7 @@ async def execute_original_source_search(update, context):
     url = context.user_data.get("clip_url")
     await safe_reply(
         "⏳ Downloading video to analyze original source... Please wait.",
-        reply_markup=ReplyKeyboardMarkup(main_menu_keyboard, resize_keyboard=True),
+        reply_markup=ReplyKeyboardMarkup(main_menu_keyboard(), resize_keyboard=True),
     )
 
     target_dir = os.path.join(os.getcwd(), "agents", "social_agent", "state", "output")
@@ -702,7 +713,7 @@ async def forex_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE)
 
     if text.startswith("0") or "back" in text.lower():
         reply_markup = ReplyKeyboardMarkup(
-            main_menu_keyboard, resize_keyboard=True, one_time_keyboard=False
+            main_menu_keyboard(), resize_keyboard=True, one_time_keyboard=False
         )
         await safe_reply(
             update.message,
@@ -784,7 +795,7 @@ async def check_market_command(update: Update, context: ContextTypes.DEFAULT_TYP
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     global scheduler
     reply_markup = ReplyKeyboardMarkup(
-        main_menu_keyboard, resize_keyboard=True, one_time_keyboard=False
+        main_menu_keyboard(), resize_keyboard=True, one_time_keyboard=False
     )
     await update.message.reply_text(
         "=== Welcome to Chronos Master Orchestrator ===\nWhich agent do you want to use?",
@@ -793,70 +804,85 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     return MAIN_MENU
 
 
-async def main_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    global scheduler
-    text = update.message.text
+async def _enter_social(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    reply_markup = ReplyKeyboardMarkup(social_menu_keyboard, resize_keyboard=True, one_time_keyboard=False)
+    await update.message.reply_text("--- Social Agent Menu ---\nWhat do you want to do for today?", reply_markup=reply_markup)
+    return SOCIAL_MENU
 
-    if text.startswith("0"):
+
+async def _enter_jobs(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    reply_markup = ReplyKeyboardMarkup(job_seeking_menu_keyboard, resize_keyboard=True, one_time_keyboard=False)
+    await update.message.reply_text("--- Job Seeking Agent Menu ---\nWhat do you want to do?", reply_markup=reply_markup)
+    return JOB_SEEKING_MENU
+
+
+async def _enter_forex(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    reply_markup = ReplyKeyboardMarkup(forex_menu_keyboard, resize_keyboard=True, one_time_keyboard=False)
+    await safe_reply(update.message, "--- 💱 Forex Trading Agent Menu ---\nChoose a quantitative action:", reply_markup=reply_markup)
+    return FOREX_MENU
+
+
+async def _enter_chat(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(
+        "🤖 <b>Welcome to the General AI Chatbot!</b>\n\n"
+        "• You can type normal messages.\n"
+        "• You can send Voice Notes and I will transcribe/listen to them.\n"
+        "• You can send Images and I will analyze them.\n\n"
+        "<i>Type /clear to reset memory, or 0 to exit.</i>",
+        parse_mode="HTML",
+        reply_markup=ReplyKeyboardRemove(),
+    )
+    return CHAT_MENU
+
+
+# How each agent opens in Telegram. An agent with a manifest but no entry here
+# (a new plug-in, or one still being built) shows its description instead.
+AGENT_ENTRIES = {
+    "social": _enter_social,
+    "jobs": _enter_jobs,
+    "forex": _enter_forex,
+    "chat": _enter_chat,
+}
+
+
+async def main_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    text = update.message.text or ""
+
+    if text.strip().startswith("0"):
         await update.message.reply_text(
             "Exiting Chronos Master Orchestrator. Goodbye!",
             reply_markup=ReplyKeyboardRemove(),
         )
         return ConversationHandler.END
-    elif text.startswith("1"):
-        reply_markup = ReplyKeyboardMarkup(
-            social_menu_keyboard, resize_keyboard=True, one_time_keyboard=False
-        )
+
+    agent = agent_for_choice(text)
+    if agent is None:
+        await update.message.reply_text("Invalid choice. Please choose from the keyboard.")
+        return MAIN_MENU
+
+    entry = AGENT_ENTRIES.get(agent.name)
+    if agent.status != "ready" or entry is None:
         await update.message.reply_text(
-            "--- Social Agent Menu ---\nWhat do you want to do for today?",
-            reply_markup=reply_markup,
-        )
-        return SOCIAL_MENU
-    elif text.startswith("2"):
-        reply_markup = ReplyKeyboardMarkup(
-            job_seeking_menu_keyboard, resize_keyboard=True, one_time_keyboard=False
-        )
-        await update.message.reply_text(
-            "--- Job Seeking Agent Menu ---\nWhat do you want to do?",
-            reply_markup=reply_markup,
-        )
-        return JOB_SEEKING_MENU
-    elif text.startswith("3") or "forex" in text.lower():
-        reply_markup = ReplyKeyboardMarkup(
-            forex_menu_keyboard, resize_keyboard=True, one_time_keyboard=False
-        )
-        await safe_reply(
-            update.message,
-            "--- 💱 Forex Trading Agent Menu ---\nChoose a quantitative action:",
-            reply_markup=reply_markup,
-        )
-        return FOREX_MENU
-    elif text.startswith("4"):
-        await update.message.reply_text(
-            "This agent is still in production.\nChoose another agent or exit."
+            f"{agent.label} is still in production.\n{agent.description}\nChoose another agent or exit."
         )
         return MAIN_MENU
-    elif text.startswith("5"):
+
+    check = registry.check(agent)
+    if check.missing_modules:
+        extras = " ".join(f"--extra {g}" for g in agent.install_groups)
         await update.message.reply_text(
-            "🤖 <b>Welcome to the General AI Chatbot!</b>\n\n"
-            "• You can type normal messages.\n"
-            "• You can send Voice Notes and I will transcribe/listen to them.\n"
-            "• You can send Images and I will analyze them.\n\n"
-            "<i>Type /clear to reset memory, or 0 to exit.</i>",
-            parse_mode="HTML",
-            reply_markup=ReplyKeyboardRemove()
-        )
-        return CHAT_MENU
-    else:
-        await update.message.reply_text(
-            "Invalid choice. Please choose from the keyboard."
+            f"{agent.label} isn't installed (missing: {', '.join(check.missing_modules)}).\n"
+            f"Install it with: uv sync {extras}"
         )
         return MAIN_MENU
+
+    return await entry(update, context)
+
 
 async def chat_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     text = update.message.text
     if text and text.startswith("0"):
-        reply_markup = ReplyKeyboardMarkup(main_menu_keyboard, resize_keyboard=True)
+        reply_markup = ReplyKeyboardMarkup(main_menu_keyboard(), resize_keyboard=True)
         await safe_reply(update.message, "Returned to Main Menu.", reply_markup=reply_markup)
         return MAIN_MENU
 
@@ -903,7 +929,7 @@ async def social_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
 
     if text.startswith("0"):
         reply_markup = ReplyKeyboardMarkup(
-            main_menu_keyboard, resize_keyboard=True, one_time_keyboard=False
+            main_menu_keyboard(), resize_keyboard=True, one_time_keyboard=False
         )
         await update.message.reply_text(
             "=== Welcome to Chronos Master Orchestrator ===\nWhich agent do you want to use?",
@@ -1559,7 +1585,7 @@ async def complete_manual_video(update: Update, context: ContextTypes.DEFAULT_TY
 
 async def cancel(update: Update, context: ContextTypes.DEFAULT_TYPE):
     reply_markup = ReplyKeyboardMarkup(
-        main_menu_keyboard, resize_keyboard=True, one_time_keyboard=False
+        main_menu_keyboard(), resize_keyboard=True, one_time_keyboard=False
     )
     await update.message.reply_text(
         "🚫 Canceled manual post.", reply_markup=reply_markup
@@ -1637,7 +1663,7 @@ async def job_seeking_menu_handler(update: Update, context: ContextTypes.DEFAULT
 
     if text.startswith("0"):
         reply_markup = ReplyKeyboardMarkup(
-            main_menu_keyboard, resize_keyboard=True, one_time_keyboard=False
+            main_menu_keyboard(), resize_keyboard=True, one_time_keyboard=False
         )
         await update.message.reply_text(
             "=== Welcome to Chronos Master Orchestrator ===\nWhich agent do you want to use?",
