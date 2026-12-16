@@ -1,0 +1,11 @@
+prompt = "social.retail_sentiment"
+
+[[cases]]
+id = "one_sentence"
+vars = { tweets = "['Gold just wiped my account again', 'Shorting XAUUSD here, no way it goes higher', 'Why does gold only pump when I am out']" }
+checks = [
+  { type = "max_chars", value = 300 },
+  { type = "not_matches", pattern = "\\n\\s*\\n" },
+]
+sample_answer = "Retail traders are frustrated and fighting the gold rally, with many trying to short the move."
+bad_answer = "Sentiment:\n\n- frustrated\n\n- greedy and panicking and also hyped, with a very long list of every emotion traders might feel today in the market, repeated again and again to go well past the three hundred character limit on purpose for this test case."

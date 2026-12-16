@@ -2,6 +2,7 @@ import feedparser
 from shared.logger import get_logger
 from core.safety import screen
 from shared.llm import generate_json_with_failover
+from core.prompts import render
 from agents.social_agent.schemas import BreakingNews
 
 logger = get_logger("MonitorAgent")
@@ -41,19 +42,7 @@ class MonitorAgent:
         if not combined_news:
             return {"is_breaking": False, "event_summary": ""}
             
-        prompt = f"""
-        You are a financial market monitor. Review the following recent news snippets.
-        Determine if there is a MASSIVE BREAKING EVENT occurring right now (e.g., unexpected interest rate hike, sudden stock market crash, huge crypto hack, unexpected war escalation).
-        Standard daily volatility or regular earnings reports do NOT count as breaking.
-        
-        News:
-        {combined_news}
-        
-        If there is a breaking event, output a JSON object: {{"is_breaking": true, "event_summary": "A 1 sentence summary of the shocking event"}}
-        If it's just normal market news, output: {{"is_breaking": false, "event_summary": ""}}
-        
-        Output ONLY valid JSON.
-        """
+        prompt = render("social.breaking_news", news=combined_news)
         
         try:
             result = generate_json_with_failover(

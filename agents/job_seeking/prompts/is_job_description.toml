@@ -1,0 +1,13 @@
+version = 1
+description = "Answers YES or NO: is this scraped page text a real job description?"
+template = '''
+Analyze the following scraped text from a webpage.
+Determine if it contains a specific, distinct job description (e.g. mentions a specific role, responsibilities, requirements).
+If the text is just a generic company homepage, a list of random jobs, or a security/captcha page, it is invalid.
+
+If it is a valid job description, reply EXACTLY with "YES".
+If it is invalid, reply EXACTLY with "NO".
+
+Scraped Text:
+{{ text }}
+'''

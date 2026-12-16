@@ -6,6 +6,7 @@ from email.mime.text import MIMEText
 from typing import Dict, Any, Optional
 from shared.base_agent import BaseAgent, AgentResult, AgentStatus
 from shared.llm import generate_content_with_failover
+from core.prompts import render
 
 logger = logging.getLogger("EmailAgent")
 
@@ -54,21 +55,7 @@ class EmailAgent(BaseAgent):
 
     async def generate_daily_digest(self, context_data: Optional[Dict[str, Any]] = None) -> str:
         context_str = str(context_data or {})
-        prompt = f"""
-You are the Executive Chief of Staff AI for an ambitious Software Engineer & Trader.
-Generate a concise, motivating, and actionable Daily Morning Executive Briefing.
-
-Operational Context:
-{context_str}
-
-Include:
-1. 🎯 Top 3 Priorities for Today
-2. 💼 Job Radar & Career Automation Update
-3. 📈 Macro Market & Trading Session Outlook
-4. 🤖 Agent Daemon Health & Memory Status
-
-Keep it punchy, well-structured, and inspiring.
-"""
+        prompt = render("daily_updates.digest", context=context_str)
         response = generate_content_with_failover(prompt_text=prompt)
         return response.text.strip()
 

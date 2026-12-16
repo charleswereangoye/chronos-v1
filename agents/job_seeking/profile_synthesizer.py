@@ -9,6 +9,7 @@ from agents.job_seeking.linkedin_scraper import LinkedinScraper
 from agents.job_seeking.resume_parser import ResumeParser
 from core.profile import load_profile
 from shared.llm import generate_json_with_failover
+from core.prompts import render
 from agents.job_seeking.schemas import CandidateProfile
 
 logger = logging.getLogger("ProfileSynthesizer")
@@ -79,43 +80,13 @@ class ProfileSynthesizer:
         linkedin_data = await self.linkedin.scrape_profile()
 
         base = load_profile().candidate()
-        prompt = f"""
-You are an expert technical talent agent and recruiter.
-Analyze the candidate's real-time data from LinkedIn, GitHub, and Resume to dynamically construct an accurate, up-to-date master candidate profile.
-
-CRITICAL INSTRUCTIONS:
-1. LIVE DATA IS THE AUTHORITATIVE SOURCE OF TRUTH:
-   - Always prioritize live LinkedIn data and GitHub repository activities for current title, current employer/role, graduation status, and newest technical skills.
-   - If LinkedIn shows a new position (e.g. starting at a new company or moving from an intern to a full-time engineer), immediately reflect that new role at the top of the `experience` list and update `title` and `seniority_level`.
-   - If GitHub shows newly created repositories, languages, or architectural stacks, dynamically incorporate those verified skills into the profile.
-   - Use the base resume as a foundational reference for historical project context and education credentials.
-2. DYNAMICALLY DERIVE SENIORITY & STATUS:
-   - Determine the candidate's professional level (intern, entry-level, junior, mid-level, or senior) strictly from their live LinkedIn headline/experience and GitHub activity.
-3. EXTRACT VERIFIED SKILLS, EXPERIENCES & TECHNICAL PROJECTS:
-   - Extract verified languages, frameworks, databases, and DevOps tools directly from GitHub repositories and LinkedIn skills.
-   - Start from the owner-maintained BASE PROFILE below and keep its experience, projects and education unless live data shows a newer version.
-   - Never invent roles, employers, degrees or skills that no source shows.
-4. CONTACT DETAILS: copy name, email, phone, location, portfolio, github and linkedin exactly from the BASE PROFILE.
-5. ABSOLUTELY NO em-dashes (—). Use standard hyphens (-) or colons (:).
-6. Return ONLY valid JSON with the same keys and structure as the BASE PROFILE:
-   name, email, phone, location, portfolio, github, linkedin, title, seniority_level
-   (intern | entry-level | junior | mid-level | senior), current_status, target_company (empty string),
-   summary (2-3 sentences), skills (list of strings), experience (list of {{role, company, duration, highlights}}),
-   projects (list of {{name, role, stack, highlights}}), education (list of {{degree, institution, location, year}}).
-
---- BASE PROFILE (owner-maintained) ---
-{json.dumps(base, indent=2, ensure_ascii=False)}
-
-LIVE CANDIDATE DATA:
---- LINKEDIN ---
-{json.dumps(linkedin_data, indent=2)}
-
---- GITHUB ---
-{json.dumps(github_data, indent=2)}
-
---- RESUME ---
-{resume_text if resume_text else "No local base resume PDF supplied. Derive strictly from LinkedIn & GitHub."}
-"""
+        prompt = render(
+            "jobs.profile_build",
+            base_profile=json.dumps(base, indent=2, ensure_ascii=False),
+            linkedin=json.dumps(linkedin_data, indent=2),
+            github=json.dumps(github_data, indent=2),
+            resume=resume_text if resume_text else "No local base resume PDF supplied. Derive strictly from LinkedIn & GitHub.",
+        )
         fallback_profile = base
 
         try:
@@ -140,23 +111,12 @@ LIVE CANDIDATE DATA:
             return base_profile
 
         logger.info("Tailoring candidate profile to target job description...")
-        tailor_prompt = f"""
-You are an expert technical resume strategist.
-Tailor the candidate's JSON profile to align directly with the target job requirements below.
-
-CRITICAL INSTRUCTIONS:
-1. KEEP THE PROFILE AUTHENTIC: Emphasize real skills ({', '.join(base_profile.get('skills', []))}) matching the job description without fabricating unearned experience.
-2. ABSOLUTELY NO em-dashes (—).
-3. Align `summary`, `skills`, `experience.highlights`, and `projects` to the tech stack in the job description.
-4. Extract `target_company` accurately.
-5. Return ONLY valid JSON matching the schema.
-
---- TARGET JOB DESCRIPTION ---
-{job_description[:4000]}
-
---- BASE CANDIDATE PROFILE ---
-{json.dumps(base_profile, indent=2)}
-"""
+        tailor_prompt = render(
+            "jobs.profile_tailor",
+            skills=", ".join(base_profile.get("skills", [])),
+            job_description=job_description[:4000],
+            base_profile=json.dumps(base_profile, indent=2),
+        )
         try:
             tailored_profile = generate_json_with_failover(
                 prompt_text=tailor_prompt,

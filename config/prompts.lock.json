@@ -1,0 +1,78 @@
+{
+  "daily_updates.digest": {
+    "fingerprint": "5cbfa6d2f92b8146451c48edd603b38c472f1c44bf5ef2a6d7fcc0f0c8d7e366",
+    "version": 1
+  },
+  "forex.briefing": {
+    "fingerprint": "4ed15adf927f4bc5f17253e42e87e8789644bde45f7b1ec88f3046819623ce36",
+    "version": 1
+  },
+  "jobs.cover_letter": {
+    "fingerprint": "e1d5ca33d63dc7f34a657024fd2581a8edac05845c03e728b9343d303e088f04",
+    "version": 1
+  },
+  "jobs.interview_prep": {
+    "fingerprint": "e62d51c21b967798223831cec96e6bbd29b8eea269e163eac8ccb0c2a796354f",
+    "version": 1
+  },
+  "jobs.is_job_description": {
+    "fingerprint": "52d7ac658f872022a32683f7bcfaaf774f4cb8760e7675a720f8e3224cfdd761",
+    "version": 1
+  },
+  "jobs.job_match": {
+    "fingerprint": "223ede8ee4bb8ad6c907c901cc60716980a73bd68918e2088e6cb1a98df48edb",
+    "version": 1
+  },
+  "jobs.profile_build": {
+    "fingerprint": "359a35d33be44e14b1156bd78b659925b5bbc58816dd1c002dfbc007f0e38fc9",
+    "version": 1
+  },
+  "jobs.profile_tailor": {
+    "fingerprint": "e9c97931678f6447f12cc50077b9622eda2cf2d4dd1ac1efb19a351816bdf9a4",
+    "version": 1
+  },
+  "social.breaking_news": {
+    "fingerprint": "b82fd79af7d059ab009244fd8940be683a3c95f2aa53aa46aefc711a6240a5c5",
+    "version": 1
+  },
+  "social.creator": {
+    "fingerprint": "62603979c855b7b7e28dca37cda1e9b255a985d1ab1e14da969b9e5518d22e6f",
+    "version": 1
+  },
+  "social.critic": {
+    "fingerprint": "0d4a0740ff0193c9ea32092ac6514699ce029470e93b6d89ec72f962c92b619f",
+    "version": 1
+  },
+  "social.macro_summary": {
+    "fingerprint": "28fd185ad2b221a1c07792e56262d3cc3d4b86761fec95ad4016b76194726f8f",
+    "version": 1
+  },
+  "social.mention_reply": {
+    "fingerprint": "d73ca551a70a6d003608e8495c43540138ae0b65dfcecac30880946ddac19885",
+    "version": 1
+  },
+  "social.news": {
+    "fingerprint": "f9c397d62aa707c92cc145d30f3ea8a9ad64d921a2153320cb6f8ad5e4f8df23",
+    "version": 1
+  },
+  "social.retail_sentiment": {
+    "fingerprint": "852a5d82d52c49cc73d3ada2b2a80c708194ecddefc8612e4617ace8a5af8546",
+    "version": 1
+  },
+  "social.serious": {
+    "fingerprint": "c763b690646de166a0490687b89118ec9c8b4ef362bbf28599a700a731c1c1ee",
+    "version": 1
+  },
+  "social.strategist": {
+    "fingerprint": "9210ed612e9f240e0b106645567bbc0273adf19f4e117b1bbd82759c54f6053c",
+    "version": 1
+  },
+  "social.video_caption": {
+    "fingerprint": "d0bbabdb9e0829dc9ea6cef9eab6e53fbb04a8f1075f2ee1ee3b4c04758f0973",
+    "version": 1
+  },
+  "social.video_meme": {
+    "fingerprint": "d937bd286e4c2349bbda0e808454cbbbaba6b2f062c241b9ea5ae1c38fe5fddb",
+    "version": 1
+  }
+}

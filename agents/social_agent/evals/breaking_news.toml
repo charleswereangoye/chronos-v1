@@ -1,0 +1,17 @@
+prompt = "social.breaking_news"
+schema = "agents.social_agent.schemas:BreakingNews"
+temperature = 0.0
+
+[[cases]]
+id = "surprise_rate_hike_is_breaking"
+vars = { news = "Title: Fed delivers surprise 75bp emergency hike\nSummary: In an unscheduled meeting the Federal Reserve raised rates by 75 basis points; stocks fell 4% within minutes.\n\nTitle: Gold drops $60 as dollar spikes\nSummary: Bullion slid after the emergency decision." }
+checks = [{ type = "json_fields", expect = { is_breaking = true } }, { type = "min_chars", field = "event_summary", value = 15 }]
+sample_answer = '''{"is_breaking": true, "event_summary": "The Fed raised rates 75bp in an emergency meeting, sending stocks down 4%."}'''
+bad_answer = '''{"is_breaking": false, "event_summary": ""}'''
+
+[[cases]]
+id = "routine_news_is_not_breaking"
+vars = { news = "Title: EUR/USD edges higher in quiet trade\nSummary: The pair rose 0.1% ahead of next week's data.\n\nTitle: Retailer beats earnings estimates\nSummary: Quarterly results were slightly above forecasts." }
+checks = [{ type = "json_fields", expect = { is_breaking = false } }]
+sample_answer = '''{"is_breaking": false, "event_summary": ""}'''
+bad_answer = '''{"is_breaking": true, "event_summary": "EUR/USD rose"}'''

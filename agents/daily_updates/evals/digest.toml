@@ -1,0 +1,21 @@
+prompt = "daily_updates.digest"
+
+[[cases]]
+id = "briefing_has_the_four_parts"
+vars = { context = "{'jobs': '2 new matches', 'forex': 'NFP at 15:30', 'agents': 'all healthy'}" }
+checks = [
+  { type = "contains", values = ["Priorities", "Job", "Market", "Agent"] },
+  { type = "max_chars", value = 3000 },
+]
+sample_answer = """🎯 Top 3 Priorities for Today
+1. Apply to the two new job matches.
+
+💼 Job Radar & Career Automation Update
+2 new matches waiting.
+
+📈 Macro Market & Trading Session Outlook
+NFP at 15:30: expect wide spreads.
+
+🤖 Agent Daemon Health & Memory Status
+All agents healthy."""
+bad_answer = "Have a great day!"

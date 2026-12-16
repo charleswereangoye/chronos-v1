@@ -1,0 +1,12 @@
+prompt = "social.video_meme"
+schema = "agents.social_agent.schemas:MemeVideo"
+
+[[cases]]
+id = "overlay_is_short_and_hashtags_are_hashtags"
+vars = { emotion = "rage" }
+checks = [
+  { type = "max_chars", field = "overlay_text", value = 220 },
+  { type = "matches", field = "hashtags", pattern = "^(#\\w+\\s*){3,10}$" },
+]
+sample_answer = '''{"overlay_text": "POV: The candle that stopped you out was the only candle that moved all day.", "caption": "Spent 6 hours waiting for one candle and it chose violence.", "hashtags": "#trading #forex #daytrader #xauusd #tradingmemes"}'''
+bad_answer = '''{"overlay_text": "POV", "caption": "x", "hashtags": "trading forex"}'''

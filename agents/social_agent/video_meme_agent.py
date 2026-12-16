@@ -5,6 +5,7 @@ from moviepy import VideoFileClip, CompositeVideoClip, ColorClip, ImageClip
 from shared.config import OUTPUT_DIR
 from shared.logger import get_logger
 from shared.llm import generate_json_with_failover
+from core.prompts import render
 from agents.social_agent.schemas import MemeCaption, MemeVideo
 
 logger = get_logger("VideoMemeAgent")
@@ -15,17 +16,7 @@ class VideoMemeAgent:
 
     def generate_meme_content(self, emotion_category: str) -> dict:
         logger.info(f"Generating meme content for emotion: {emotion_category}")
-        prompt = f"""
-        You are a highly authentic human day trader creating a viral short-form video meme.
-        The current vibe/emotion of the meme is: {emotion_category}.
-        
-        Generate a JSON object with three keys:
-        - "overlay_text": A punchy, sarcastic, relatable 1-2 sentence text overlay. Format it like a POV (e.g., "POV: You finally closed your losing trade just to watch the chart immediately moon without you").
-        - "caption": A 1-2 sentence engaging caption expanding on the meme for TikTok/Reels.
-        - "hashtags": A string of 5-8 algorithm-optimized hashtags (e.g. "#trading #forex #daytrader").
-        
-        Output ONLY the JSON object, no markdown wrappers.
-        """
+        prompt = render("social.video_meme", emotion=emotion_category)
         fallback = {
             "overlay_text": "POV: When the market does exactly what you said it wouldn't do.",
             "caption": "It really do be like that sometimes.",
@@ -39,16 +30,7 @@ class VideoMemeAgent:
             
     def generate_caption_for_meme(self, meme_text: str) -> dict:
         logger.info("Generating caption and hashtags for custom meme quote.")
-        prompt = f"""
-        You are a highly authentic human day trader creating a viral short-form video meme.
-        The meme has the following text overlay: "{meme_text}".
-        
-        Generate a JSON object with two keys:
-        - "caption": A 1-2 sentence engaging caption expanding on the meme for TikTok/Reels.
-        - "hashtags": A string of 5-8 algorithm-optimized hashtags (e.g. "#trading #forex #daytrader").
-        
-        Output ONLY the JSON object, no markdown wrappers.
-        """
+        prompt = render("social.video_caption", meme_text=meme_text)
         fallback = {
             "caption": "Just trading things",
             "hashtags": "#trading #forex #crypto"

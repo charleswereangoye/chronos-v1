@@ -1,0 +1,12 @@
+prompt = "social.strategist"
+schema = "agents.social_agent.schemas:Strategy"
+
+[[cases]]
+id = "strategy_fills_theme_and_angle"
+vars = { archetype = "CHART_ADDICT", post_format = "DAILY_ROUTINE_ROAST", last_filter = "WICK_VICTIM", market_context = "Normal market volatility" }
+checks = [
+  { type = "min_chars", field = "core_theme", value = 10 },
+  { type = "min_chars", field = "narrative_angle", value = 10 },
+]
+sample_answer = '''{"emotional_filter": "CHART_ADDICT", "post_format": "DAILY_ROUTINE_ROAST", "core_theme": "Drawing 40 Fibonacci levels before breakfast", "narrative_angle": "The chart has more lines than the trade has pips"}'''
+bad_answer = '''{"emotional_filter": "CHART_ADDICT", "post_format": "DAILY_ROUTINE_ROAST", "core_theme": "", "narrative_angle": ""}'''

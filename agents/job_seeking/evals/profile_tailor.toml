@@ -1,0 +1,13 @@
+prompt = "jobs.profile_tailor"
+schema = "agents.job_seeking.schemas:CandidateProfile"
+
+[[cases]]
+id = "keeps_contact_details_and_invents_no_skills"
+vars = { skills = "Python, Docker, PostgreSQL, React", job_description = "Acme is hiring a backend engineer: Python, PostgreSQL and Kubernetes. Go is a plus.", base_profile = '{"name": "Alex Doe", "email": "alex@example.com", "phone": "", "location": "Remote", "portfolio": "https://example.com", "github": "https://github.com/example", "linkedin": "", "title": "Software Engineer", "seniority_level": "junior", "current_status": "employed", "target_company": "", "summary": "Backend developer.", "skills": ["Python", "Docker", "PostgreSQL", "React"], "experience": [{"role": "Backend Developer", "company": "Example Corp", "duration": "2024-now", "highlights": ["Built REST APIs"]}], "projects": [{"name": "Chronos", "role": "Author", "stack": "Python", "highlights": ["Multi-agent assistant"]}], "education": []}' }
+checks = [
+  { type = "json_fields", expect = { target_company = "Acme" } },
+  { type = "python", ref = "agents.job_seeking.evals.checks:keeps_identity_and_invents_no_skills" },
+  { type = "not_contains", values = ["—"] },
+]
+sample_answer = '''{"name": "Alex Doe", "email": "alex@example.com", "phone": "", "location": "Remote", "portfolio": "https://example.com", "github": "https://github.com/example", "linkedin": "", "title": "Software Engineer", "seniority_level": "junior", "current_status": "employed", "target_company": "Acme", "summary": "Backend developer building Python APIs on PostgreSQL.", "skills": ["Python", "PostgreSQL", "Docker"], "experience": [{"role": "Backend Developer", "company": "Example Corp", "duration": "2024-now", "highlights": ["Built REST APIs in Python on PostgreSQL"]}], "projects": [{"name": "Chronos", "role": "Author", "stack": "Python", "highlights": ["Multi-agent assistant"]}], "education": []}'''
+bad_answer = '''{"name": "Alex Doe", "email": "alex@acme.com", "target_company": "Acme", "skills": ["Python", "Kubernetes", "Go"]}'''

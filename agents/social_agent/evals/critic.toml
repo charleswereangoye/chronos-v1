@@ -1,0 +1,16 @@
+prompt = "social.critic"
+schema = "agents.social_agent.schemas:CriticVerdict"
+
+[[cases]]
+id = "preachy_advice_is_rejected"
+vars = { image_quote = "Discipline requires you to embrace the journey and master your mind every single day.", x_post_text = "Discipline requires you to embrace the journey. #trading #mindset", meta_caption = "Success is a tapestry woven from patience. #trading", archetype = "SARCASTIC_REALIST" }
+checks = [{ type = "json_fields", expect = { pass = false } }, { type = "min_chars", field = "feedback", value = 5 }]
+sample_answer = '''{"pass": false, "feedback": "Preachy guru advice with banned cliches, not a meme."}'''
+bad_answer = '''{"pass": true, "feedback": ""}'''
+
+[[cases]]
+id = "relatable_meme_passes"
+vars = { image_quote = "POV: You moved your stop to breakeven, got wicked out by 0.2 pips, and watched price fly to your target without you.", x_post_text = "POV: breakeven got tapped by 0.2 pips and price flew to TP. #trading #forexmemes #daytrader", meta_caption = "Every single time. The market saw my breakeven and took it personally. 💀 #daytrading #forex #tradinghumor #xauusd", archetype = "WICK_VICTIM" }
+checks = [{ type = "json_fields", expect = { pass = true } }]
+sample_answer = '''{"pass": true, "feedback": ""}'''
+bad_answer = '''{"pass": false, "feedback": "Not funny"}'''

@@ -67,11 +67,11 @@ Rules:
 ## 5. LLM features (lifecycle)
 
 1. **Define the task** with an input schema, an output schema (Pydantic) and what "good" means.
-2. **Prompt as a file**: `prompts/<task>.v<N>.md`, reviewed like code. Changing a prompt bumps `N`.
-3. **Model chosen in config**, never in code: `config/models.yaml` maps each task to a provider/model and its fallbacks.
+2. **Prompt as a file**: `agents/<agent>/prompts/<name>.toml`, with a `version`, reviewed like code. The code works out the values; the file holds the words (`core/prompts.py`). Changing the text bumps the version; `config/prompts.lock.json` and a CI step catch a change without a bump (`python -m core.prompts lock` after bumping).
+3. **Model chosen in config**, never in code: `config/llm.toml` maps each task to providers in fallback order (Gemini first by default).
 4. **Structured output only**: provider JSON mode with the schema; responses that don't validate are retried once, then fail.
-5. **Eval set**: 10–30 saved cases per task in `tests/evals/<task>/`, with checks (schema valid, facts match input, no invented numbers, tone rules).
-6. **Ship only when evals pass.** Changing the model or prompt reruns the evals in CI.
+5. **Test set**: saved cases per prompt in `agents/<agent>/evals/<name>.toml`, with checks (schema valid, required content, banned phrases, length, custom Python checks such as trade-level order). Each case has a good sample answer that must pass and, where possible, a bad one that must fail, so a check that catches nothing is reported. Today most prompts have 1-2 cases; grow them toward 10-30 as real failures are found.
+6. **Ship only when the test sets pass.** CI runs them offline on every PR (`python -m core.evals`). Before merging a prompt or model change, run them against the real model (`python -m core.evals --live`): results go to `data/evals/` with prompt versions and models, for comparison.
 7. **Log every call**: task, model, prompt version, tokens, latency, cost, success. Daily budget per agent.
 8. **Deterministic first**: code produces the facts, the LLM explains them. An LLM never sets prices, levels, scores or dates.
 

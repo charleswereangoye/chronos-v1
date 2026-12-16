@@ -1,0 +1,5 @@
+version = 1
+description = "Sums up retail trader sentiment from a few recent tweets in one sentence."
+template = '''
+Analyze these recent tweets and summarize the current retail trader sentiment (panic, hype, greed, frustration) in 1 sentence: {{ tweets }}
+'''

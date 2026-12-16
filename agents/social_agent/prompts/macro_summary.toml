@@ -1,0 +1,8 @@
+version = 1
+description = "Summarises the high-impact forex and gold news from RSS snippets in 2-3 sentences."
+template = '''
+Here is the latest financial news from reliable RSS feeds:
+{{ snippets }}
+
+Summarize the high-impact Forex and Gold (XAUUSD) events, interest rate shifts, CPI, NFP, or central bank announcements from the past 24 hours in 2-3 sentences.
+'''

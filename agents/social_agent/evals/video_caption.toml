@@ -1,0 +1,12 @@
+prompt = "social.video_caption"
+schema = "agents.social_agent.schemas:MemeCaption"
+
+[[cases]]
+id = "caption_and_hashtags_for_owner_text"
+vars = { meme_text = "Me explaining to my wife why I need a fourth monitor for a 0.01 lot" }
+checks = [
+  { type = "min_chars", field = "caption", value = 10 },
+  { type = "matches", field = "hashtags", pattern = "^(#\\w+\\s*){3,10}$" },
+]
+sample_answer = '''{"caption": "The setup is institutional. The position size is not.", "hashtags": "#trading #forex #daytrader #tradingmemes #setup"}'''
+bad_answer = '''{"caption": "", "hashtags": "#trading"}'''

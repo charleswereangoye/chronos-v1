@@ -7,6 +7,7 @@ from shared.config import STATE_FILE_PATH
 from shared.logger import get_logger
 from core.safety import screen
 from shared.llm import generate_content_with_failover
+from core.prompts import render
 
 logger = get_logger("ResearchAgent")
 
@@ -51,11 +52,7 @@ class ResearchAgent:
             snippets = await self.fetch_rss_market_news()
             
             if snippets.strip():
-                prompt = (
-                    f"Here is the latest financial news from reliable RSS feeds:\n{snippets}\n\n"
-                    "Summarize the high-impact Forex and Gold (XAUUSD) events, interest rate shifts, "
-                    "CPI, NFP, or central bank announcements from the past 24 hours in 2-3 sentences."
-                )
+                prompt = render("social.macro_summary", snippets=snippets)
                 response = generate_content_with_failover(prompt_text=prompt)
                 macro_news = response.text.strip()
             else:
@@ -78,7 +75,7 @@ class ResearchAgent:
                     tweets = await twikit_client.search_tweet("(#XAUUSD OR #Forex) min_faves:10", "Latest", count=10)
                     if tweets:
                         texts = [screen(tweet.text, source="X search").text for tweet in tweets[:5]]
-                        sentiment_prompt = f"Analyze these recent tweets and summarize the current retail trader sentiment (panic, hype, greed, frustration) in 1 sentence: {texts}"
+                        sentiment_prompt = render("social.retail_sentiment", tweets=texts)
                         resp = generate_content_with_failover(prompt_text=sentiment_prompt)
                         retail_sentiment = resp.text.strip()
             else:

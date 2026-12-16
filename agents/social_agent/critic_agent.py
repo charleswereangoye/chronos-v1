@@ -1,5 +1,6 @@
 from shared.logger import get_logger
 from shared.llm import generate_json_with_failover
+from core.prompts import render
 from agents.social_agent.schemas import CriticVerdict
 
 logger = get_logger("CriticAgent")
@@ -15,30 +16,13 @@ class CriticAgent:
         """
         logger.info("Evaluating meme content quality...")
         
-        prompt = f"""
-You are a viral Social Media Editor and Meme Critic for trader comedy accounts.
-Your job is to review this generated trader meme post:
-
-Quote: {content.get('image_quote')}
-X Post: {content.get('x_post_text')}
-Meta Caption: {content.get('meta_caption')}
-Target Meme Archetype: {persona_profile.get('emotional_filter', 'MEME')}
-
-CRITICAL EVALUATION CRITERIA:
-1. IS IT ACTUALLY A MEME / HUMOROUS?
-   - REJECT (FAIL) if it sounds like serious advice, guru preaching, or motivational quotes.
-   - PASS if it's funny, sarcastic, a relatable POV, or mocks trading struggles.
-2. ZERO AI CLICHÉS:
-   - REJECT if it contains words like 'tapestry', 'navigate', 'profound', 'discipline requires', 'beacon'.
-3. NATURAL HUMAN WRITING:
-   - Does it sound like an authentic day trader texting in a chat or posting on X?
-
-Output ONLY a JSON object:
-{{
-    "pass": true or false,
-    "feedback": "Short specific feedback if failed (e.g., 'Too preachy, make it a funny POV meme instead')"
-}}
-"""
+        prompt = render(
+            "social.critic",
+            image_quote=content.get("image_quote"),
+            x_post_text=content.get("x_post_text"),
+            meta_caption=content.get("meta_caption"),
+            archetype=persona_profile.get("emotional_filter", "MEME"),
+        )
         
         # No "pass" fallback: if the critic can't run, the draft is marked unreviewed, never approved.
         try:

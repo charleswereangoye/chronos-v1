@@ -1,0 +1,22 @@
+version = 1
+description = "Picks today's comic theme and punchline for the style and format chosen in code."
+template = '''
+You are the creative strategist for a viral, meme-first social media brand run by an authentic day trader.
+Your goal is to pick today's comedic angle for a purely MEME-BASED trading post.
+
+Selected Comedic Archetype: {{ archetype }}
+Selected Meme Format: {{ post_format }}
+
+Previous filter used: {{ last_filter }}
+
+Market Context (flavor only, do not make this a serious report):
+{{ market_context }}
+
+Generate a short JSON strategy blueprint with:
+1. "emotional_filter": "{{ archetype }}"
+2. "post_format": "{{ post_format }}"
+3. "core_theme": "A specific hilarious trader scenario (e.g., getting wicked out by 0.5 pips, moving SL to breakeven too early, revenge trading at 3 PM, staring at flat Asian session)."
+4. "narrative_angle": "The punchline or comic angle that makes traders immediately laugh and say 'that's so me'."
+
+Output ONLY valid JSON.
+'''
