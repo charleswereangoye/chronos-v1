@@ -26,4 +26,5 @@ assets/banner.jpg
 assets/demos
 config/profile.toml
 config/*.local.toml
+config/strategy.toml
 data

@@ -42,6 +42,36 @@ class RiskValidationResult:
         }
 
 
+@dataclass
+class PlanValidation:
+    """The risk check for a setup with one or two entries and two targets."""
+
+    is_approved: bool
+    rejection_reasons: list[str]
+    lots: list[float]  # per entry, each sized to an equal share of the risk
+    risk_dollars: float  # if every entry fills and the stop is hit
+    risk_pct: float
+    rr_target_1: float  # from entry 1
+    rr_final: float  # target 2, from the average entry
+    risk_pips: float  # average entry to stop
+    reward_pips: float  # average entry to target 2
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "is_approved": self.is_approved,
+            "status": "APPROVED" if self.is_approved else "REJECTED",
+            "rejection_reasons": self.rejection_reasons,
+            "lots_per_entry": [round(x, 3) for x in self.lots],
+            "recommended_lots": round(sum(self.lots), 3),
+            "actual_risk_dollars": round(self.risk_dollars, 2),
+            "actual_risk_pct": round(self.risk_pct, 3),
+            "rr_target_1": round(self.rr_target_1, 2),
+            "risk_reward_ratio": round(self.rr_final, 2),
+            "risk_pips": round(self.risk_pips, 1),
+            "reward_pips": round(self.reward_pips, 1),
+        }
+
+
 class RiskGuard(BaseAgent):
     """Mathematical Safety Bounds & Capital Protection Gatekeeper.
 
@@ -212,6 +242,82 @@ class RiskGuard(BaseAgent):
             actual_risk_pct=actual_risk_pct,
             recommended_lots=recommended_lots,
             rejection_reasons=rejection_reasons,
+        )
+
+    def validate_plan(
+        self,
+        direction: str,
+        entries: list[float],
+        stop_loss: float,
+        target_1: float,
+        target_2: float,
+        account_balance: float,
+        pair: str,
+        max_risk_pct: float = 1.0,
+        min_final_rr: float = 2.0,
+        account_currency: str | None = None,
+        latest_price=None,
+    ) -> PlanValidation:
+        """Check a setup with split entries: the total risk stays under the ceiling and
+        target 2 reaches the minimum reward to risk from the average entry."""
+        reasons: list[str] = []
+        bull = direction.strip().upper() in ("BUY", "LONG", "BULLISH")
+        if not bull and direction.strip().upper() not in ("SELL", "SHORT", "BEARISH"):
+            reasons.append(f"Unknown trade direction '{direction}'.")
+        if account_balance <= 0:
+            reasons.append("Account balance must be positive.")
+        if not entries or min(entries + [stop_loss, target_1, target_2]) <= 0:
+            reasons.append("Entries, stop and targets must all be positive.")
+            return PlanValidation(False, reasons, [], 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+
+        for e in entries:
+            if (stop_loss >= e) if bull else (stop_loss <= e):
+                reasons.append(f"Stop {stop_loss} is on the wrong side of entry {e}.")
+        if (not target_1 > entries[0]) if bull else (not target_1 < entries[0]):
+            reasons.append(f"Target 1 {target_1} is on the wrong side of entry 1 {entries[0]}.")
+        if (not target_2 >= target_1) if bull else (not target_2 <= target_1):
+            reasons.append(f"Target 2 {target_2} is not beyond target 1 {target_1}.")
+
+        # The strategy may ask for less risk, never more than the hard ceiling
+        risk_ratio = min(max_risk_pct / 100.0, self.MAX_ACCOUNT_RISK_RATIO)
+        budget = max(account_balance, 0.0) * risk_ratio
+        try:
+            inst, pip_value = self.pip_value(pair, entries[0], account_currency, latest_price)
+        except (instruments.UnknownSymbol, ValueError) as e:
+            reasons.append(f"Cannot size {pair}: {e}")
+            return PlanValidation(False, reasons, [], 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+
+        lots = []
+        for e in entries:
+            pips = abs(e - stop_loss) / inst.pip
+            raw = (budget / len(entries)) / (pips * pip_value) if pips > 0 and pip_value > 0 else 0.0
+            lots.append(round(math.floor(round(raw / inst.lot_step, 6)) * inst.lot_step, 6))
+        if any(x < inst.lot_step for x in lots):
+            reasons.append(
+                f"UNBREAKABLE BOUND VIOLATION: the stop is too far for the risk ceiling: "
+                f"even {inst.lot_step} lots per entry would risk more than {risk_ratio * 100:.1f}% (${budget:.2f})."
+            )
+        risk_dollars = sum(x * abs(e - stop_loss) / inst.pip * pip_value for x, e in zip(lots, entries))
+
+        average = sum(entries) / len(entries)
+        risk_dist = abs(average - stop_loss)
+        rr_final = abs(target_2 - average) / risk_dist if risk_dist > 0 else 0.0
+        rr_1 = abs(target_1 - entries[0]) / abs(entries[0] - stop_loss) if entries[0] != stop_loss else 0.0
+        if round(rr_final, 4) < min_final_rr:
+            reasons.append(
+                f"UNBREAKABLE BOUND VIOLATION: target 2 gives 1:{rr_final:.2f} from the average entry, "
+                f"below the minimum 1:{min_final_rr:g}."
+            )
+        return PlanValidation(
+            is_approved=not reasons,
+            rejection_reasons=reasons,
+            lots=lots,
+            risk_dollars=risk_dollars,
+            risk_pct=risk_dollars / account_balance * 100 if account_balance > 0 else 0.0,
+            rr_target_1=rr_1,
+            rr_final=rr_final,
+            risk_pips=risk_dist / inst.pip,
+            reward_pips=abs(target_2 - average) / inst.pip,
         )
 
     async def execute(self, payload: dict[str, Any] | None = None) -> AgentResult:
