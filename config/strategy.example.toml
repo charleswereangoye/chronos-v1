@@ -33,3 +33,10 @@ target_2 = "liquidity"           # the nearest untaken swing beyond target 1 (bi
 [risk]
 max_risk_pct = 1.0               # of the account, split evenly between the entries
 min_final_rr = 2.0               # reward to risk on target 2, from the average entry
+
+[schedule]
+# When the scheduler scans by itself (every 5 minutes inside a window). Menu scans,
+# /check_market and Refresh work at any time.
+symbols = ["XAUUSD"]
+windows_utc = ["07:00-10:00", "12:30-15:30"]   # London open, New York open
+days = ["Mon", "Tue", "Wed", "Thu", "Fri"]

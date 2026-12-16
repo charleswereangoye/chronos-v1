@@ -2,7 +2,7 @@ import os
 import json
 import asyncio
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from core import forex as forex_core
 
@@ -99,27 +99,43 @@ class AutonomousScheduler:
         except Exception as e:
             logger.error(f"Autonomous Job Radar failed: {e}")
 
-    async def run_autonomous_forex_radar(self):
+    async def run_autonomous_forex_radar(self, now: datetime | None = None):
+        """Scan the strategy's symbols, only inside its session windows (config [schedule])."""
         if not self.target_chat_id:
             return
+        from agents.forex_agent.strategy import load_strategy
 
+        schedule = load_strategy().schedule
+        now = now or datetime.now(timezone.utc)
+        if not schedule.is_open(now):
+            return
         try:
-            result = await forex_core.scan("XAUUSD", trigger="schedule")
-            # Only alert for a setup ready for review that wasn't already shown recently
-            if result.ok and result.setup and forex_core.should_alert(result.setup):
-                # Imported here to avoid a circular import with the bot module
-                from orchestrator.telegram_orchestrator import _remember_setup, format_forex_card
-
-                setup_id = _remember_setup(result.setup)
-                card_text, reply_markup = format_forex_card(result.setup, setup_id)
-                await self.app.bot.send_message(
-                    chat_id=self.target_chat_id,
-                    text=f"🚨 *AUTONOMOUS 5M GOLD SCANNER: SETUP FOUND* 🚨\n\n{card_text}",
-                    parse_mode="Markdown",
-                    reply_markup=reply_markup,
-                )
+            forex_core.update_journal()  # outcomes of earlier ideas (uses the cached 5m candles)
         except Exception as e:
-            logger.error(f"Autonomous Forex Radar failed: {e}")
+            logger.error(f"Journal update failed: {e}")
+        paused = forex_core.circuit_breaker(now)
+        if paused:
+            logger.info(f"Market scanner paused: {paused}")
+            return
+
+        for symbol in schedule.symbols:
+            try:
+                result = await forex_core.scan(symbol, trigger="schedule")
+                # Only alert for a setup ready for review that wasn't already shown recently
+                if result.ok and result.setup and forex_core.should_alert(result.setup):
+                    # Imported here to avoid a circular import with the bot module
+                    from orchestrator.telegram_orchestrator import _remember_setup, format_forex_card
+
+                    setup_id = _remember_setup(result.setup)
+                    card_text, reply_markup = format_forex_card(result.setup, setup_id)
+                    await self.app.bot.send_message(
+                        chat_id=self.target_chat_id,
+                        text=f"🚨 *AUTONOMOUS SCANNER: SETUP FOUND* 🚨\n\n{card_text}",
+                        parse_mode="Markdown",
+                        reply_markup=reply_markup,
+                    )
+            except Exception as e:
+                logger.error(f"Autonomous scan of {symbol} failed: {e}")
 
     async def start_loop(self):
         """Main autonomous background loop running inside Podman."""
@@ -137,7 +153,7 @@ class AutonomousScheduler:
                 await asyncio.sleep(300)  # Check every 5 minutes (300 seconds)
                 now = datetime.now()
                 
-                # Run Forex Gold Scanner every 5 minutes
+                # Market scanner: every 5 minutes, inside the strategy's session windows only
                 await self.run_autonomous_forex_radar()
                 
                 # Run Job Radar every 6 hours

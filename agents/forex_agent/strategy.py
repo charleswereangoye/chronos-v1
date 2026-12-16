@@ -66,12 +66,52 @@ class Risk(BaseModel):
     min_final_rr: float = Field(default=2.0, gt=0)
 
 
+DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+
+class Schedule(BaseModel):
+    """When the scheduler scans by itself. Manual scans ignore it."""
+
+    symbols: list[str] = Field(default_factory=lambda: ["XAUUSD"])
+    windows_utc: list[str] = Field(default_factory=lambda: ["07:00-10:00", "12:30-15:30"])
+    days: list[Literal["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]] = Field(default_factory=lambda: list(DAYS[:5]))
+
+    @staticmethod
+    def _minutes(hhmm: str) -> int:
+        h, m = hhmm.strip().split(":")
+        if not (0 <= int(h) <= 24 and 0 <= int(m) < 60):
+            raise ValueError(f"bad time {hhmm!r}")
+        return int(h) * 60 + int(m)
+
+    def windows(self) -> list[tuple[int, int]]:
+        """(start, end) in minutes after 00:00 UTC; end is exclusive."""
+        out = []
+        for w in self.windows_utc:
+            start, _, end = w.partition("-")
+            a, b = self._minutes(start), self._minutes(end)
+            if a >= b:
+                raise ValueError(f"window {w!r}: the start must be before the end (UTC, same day)")
+            out.append((a, b))
+        return out
+
+    def is_open(self, when) -> bool:
+        """Is `when` (an aware datetime) inside a scan window on a scan day?"""
+        from datetime import UTC
+
+        when = when.astimezone(UTC)
+        if DAYS[when.weekday()] not in self.days:
+            return False
+        minute = when.hour * 60 + when.minute
+        return any(a <= minute < b for a, b in self.windows())
+
+
 class StrategyConfig(BaseModel):
     name: str = "Unnamed strategy"
     timeframes: Timeframes = Field(default_factory=Timeframes)
     trigger: Trigger = Field(default_factory=Trigger)
     levels: Levels = Field(default_factory=Levels)
     risk: Risk = Field(default_factory=Risk)
+    schedule: Schedule = Field(default_factory=Schedule)
 
     def needed_timeframes(self) -> list[str]:
         tfs = [self.timeframes.entry, self.timeframes.bias, *self.timeframes.zones]
