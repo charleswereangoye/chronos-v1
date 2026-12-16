@@ -157,3 +157,61 @@ def source() -> MarketData:
     if name not in SOURCES:
         raise ValueError(f"Unknown market data source {name!r} in config/markets.toml; choose from {sorted(SOURCES)}")
     return SOURCES[name]()
+
+
+# --- what a scan fetches, and a small cache so frequent scans download less -------------------
+
+# Timeframe -> (interval to fetch, how far back, seconds to keep it). 4h is built from 1h.
+FETCH = {
+    "5m": ("5m", "1d", 60),
+    "15m": ("15m", "5d", 600),
+    "30m": ("30m", "5d", 900),
+    "1h": ("1h", "1mo", 1800),
+    "1d": ("1d", "6mo", 6 * 3600),
+}
+_cache: dict[tuple[str, str, str], tuple[float, list[Candle]]] = {}
+
+
+def resample(candles: list[Candle], seconds: int) -> list[Candle]:
+    """Merge candles into bars of `seconds`, aligned to UTC (4h bars start at 00:00, 04:00, ...)."""
+    out: list[Candle] = []
+    for c in candles:
+        start = c.timestamp - c.timestamp % seconds
+        if out and out[-1].timestamp == start:
+            last = out[-1]
+            out[-1] = Candle(start, last.open, max(last.high, c.high), min(last.low, c.low), c.close, last.volume + c.volume)
+        else:
+            out.append(Candle(start, c.open, c.high, c.low, c.close, c.volume))
+    return out
+
+
+def fetch_timeframes(source: MarketData, inst: Instrument, timeframes: list[str], now: float | None = None) -> dict[str, list[Candle]]:
+    """Candles for each timeframe a strategy needs; [] for one the source couldn't give."""
+    import time
+
+    now = time.monotonic() if now is None else now
+    out: dict[str, list[Candle]] = {}
+
+    def get(interval: str, lookback: str, ttl: int) -> list[Candle]:
+        key = (getattr(source, "name", "?"), inst.symbol, interval)
+        hit = _cache.get(key)
+        if hit and now - hit[0] < ttl:
+            return hit[1]
+        bars = source.candles(inst, interval, lookback)
+        if bars:  # never cache a failure: the next scan tries again
+            _cache[key] = (now, bars)
+        return bars
+
+    for tf in timeframes:
+        if tf == "4h":
+            interval, lookback, ttl = FETCH["1h"]
+            out[tf] = resample(get(interval, lookback, ttl), 4 * 3600)
+        elif tf in FETCH:
+            out[tf] = get(*FETCH[tf])
+        else:
+            raise ValueError(f"timeframe {tf!r} isn't supported; use one of {sorted([*FETCH, '4h'])}")
+    return out
+
+
+def clear_cache() -> None:
+    _cache.clear()

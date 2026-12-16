@@ -1,153 +1,95 @@
+"""Explains a setup the strategy engine found, in plain words.
+
+The engine (strategy.py) sets every level. This module only turns its result into
+a short explanation: the LLM writes it from the facts (forex.explain prompt), and
+if no LLM answers, the code writes a plain one itself. Nothing here can change a
+price, so an LLM failure never blocks or alters a setup.
+"""
+
+from __future__ import annotations
+
+import json
 import logging
+from datetime import UTC, datetime
 from typing import Any
 
-from shared.base_agent import AgentResult, AgentStatus, BaseAgent
-from shared.llm import generate_json_with_failover
+from agents.forex_agent.schemas import Explanation
+from agents.forex_agent.strategy import Setup
 from core.prompts import render
-from agents.forex_agent.schemas import ForexBriefing
+from shared.llm import generate_json_with_failover
 
 logger = logging.getLogger("ForexAdvisor")
 
 
-class ForexAdvisor(BaseAgent):
-    """Gemini Context Synthesis Engine.
+def _hhmm(ts: int | None) -> str:
+    return datetime.fromtimestamp(ts, UTC).strftime("%H:%M UTC") if ts else ""
 
-    Ingests the output of the Macro Calendar Monitor and Regime Analyzer.
-    Uses Gemini (with zero-cost failover) to synthesize macro headlines,
-    session liquidity, and multi-timeframe price structure into a structured
-    institutional trade briefing.
-    """
 
-    def __init__(self, name: str = "ForexAdvisor"):
-        super().__init__(name=name)
+def facts(setup: Setup, risk: dict[str, Any], hold_reason: str | None = None) -> dict[str, Any]:
+    """Everything the explanation may mention, and nothing else."""
+    ev = setup.evidence
+    out: dict[str, Any] = {
+        "symbol": setup.symbol,
+        "direction": setup.direction,
+        "strategy": ev.get("strategy"),
+        "current_price": ev.get("price"),
+        "entry_1_gap_midpoint": setup.entry_1,
+        "entry_2_order_block_midpoint": setup.entry_2,
+        "stop": setup.stop,
+        "target_1": setup.target_1,
+        "target_2_liquidity": setup.target_2,
+        "reward_to_risk_on_target_2": setup.final_rr,
+        "status": setup.status.replace("_", " "),
+        "timeframes": {"bias": ev.get("bias_timeframe"), "entry": ev.get("entry_timeframe")},
+        "news_hold": hold_reason or None,
+    }
+    if ev.get("sweep"):
+        out["sweep"] = {"level": ev["sweep"]["level"], "time": _hhmm(ev["sweep"]["time"])}
+    if ev.get("choch"):
+        out["change_of_character"] = {"level": ev["choch"]["level"], "time": _hhmm(ev["choch"]["time"])}
+    if ev.get("gap"):
+        out["fair_value_gap"] = {"bottom": ev["gap"]["bottom"], "top": ev["gap"]["top"]}
+    if ev.get("block"):
+        out["order_block"] = {"bottom": ev["block"]["bottom"], "top": ev["block"]["top"]}
+    if ev.get("zone"):
+        out["zone"] = {"name": ev["zone"]["label"], "bottom": ev["zone"]["bottom"], "top": ev["zone"]["top"]}
+    if risk.get("actual_risk_pct") is not None:
+        out["account_risk_percent"] = risk.get("actual_risk_pct")
+    return {k: v for k, v in out.items() if v is not None}
 
-    async def synthesize_trade_briefing(
-        self,
-        pair: str,
-        regime_data: dict[str, Any],
-        calendar_data: dict[str, Any],
-    ) -> dict[str, Any]:
-        """Prompts Gemini with market context to generate a structured trade briefing."""
-        current_price = regime_data.get("current_price", 1.0)
-        aligned_trend = regime_data.get("aligned_trend", "RANGE")
-        regime_15m = regime_data.get("regime_15m", {})
-        regime_1h = regime_data.get("regime_1h", {})
-        regime_4h = regime_data.get("regime_4h", {})
-        sessions = regime_data.get("market_sessions", {})
-        high_impact_events = calendar_data.get("high_impact_events", [])
-        defensive_hold = calendar_data.get("defensive_hold", False)
-        hold_reason = calendar_data.get("hold_reason", "")
-        atr = float(regime_1h.get("atr_14", 5.0))
-        pair = "XAUUSD"
 
-        gold_strategy_text = ""
+def plain_explanation(setup: Setup, hold_reason: str | None = None) -> str:
+    """The explanation the code writes when no LLM answers."""
+    ev = setup.evidence
+    side = "low" if setup.direction == "bullish" else "high"
+    parts = []
+    if ev.get("sweep"):
+        parts.append(f"Price swept the {ev['sweep']['level']} swing {side}, then changed character through {ev['choch']['level']}.")
+    else:
+        parts.append(f"Price changed character through {ev['choch']['level']} in the {setup.direction} direction.")
+    entries = f"{setup.entry_1}" + (f" and {setup.entry_2}" if setup.entry_2 is not None else "")
+    parts.append(
+        f"The plan: limit entries at {entries}, stop at {setup.stop}, target 1 at {setup.target_1} "
+        f"and target 2 at {setup.target_2} (1:{setup.final_rr} on target 2)."
+    )
+    parts.append(f"It is cancelled if price reaches {setup.stop} before the entries fill.")
+    if hold_reason:
+        parts.append("A news hold is active: new orders should wait until it ends.")
+    return " ".join(parts)
+
+
+class ForexAdvisor:
+    """Writes the explanation for a setup. Never sets or changes a level."""
+
+    def explain(self, setup: Setup, risk: dict[str, Any], hold_reason: str | None = None) -> tuple[str, str]:
+        """(explanation, who wrote it: 'llm' or 'code')."""
+        f = facts(setup, risk, hold_reason)
+        prompt = render("forex.explain", symbol=setup.symbol, facts=json.dumps(f, indent=2))
         try:
-            import os
-            strategy_path = os.path.join(
-                os.path.dirname(os.path.abspath(__file__)),
-                "forex_strategies", "my_strategy.md"
-            )
-            if os.path.exists(strategy_path):
-                with open(strategy_path, "r", encoding="utf-8") as f:
-                    gold_strategy_text = f"\n=== PROPRIETARY SMC GOLD STRATEGY (MANDATORY) ===\n{f.read()}\n"
-        except Exception as e:
-            self.logger.warning(f"Failed to load Gold strategy: {e}")
-
-        intraday_section = (
-            f"\n- 15M Intraday Regime: Trend={regime_15m.get('trend', 'N/A')}, "
-            f"EMA20={regime_15m.get('ema_20', 'N/A')}, EMA50={regime_15m.get('ema_50', 'N/A')}, "
-            f"RSI14={regime_15m.get('rsi_14', 'N/A')}, 15M ATR={regime_15m.get('atr_14', 'N/A')}\n"
-            "- TRADING PROFILE: INTRADAY DAY TRADER. "
-            "Provide precise intraday execution levels, using 15M pullbacks/sweeps. "
-            "Ensure a tight structural stop loss and a realistic target honoring >= 1:2.0 Risk-to-Reward ratio."
-        )
-
-        # Fail closed: if the AI briefing fails, report NEUTRAL with no levels
-        # rather than inventing entries/stops from ATR multiples.
-        default_fallback = {
-            "market_bias": "NEUTRAL",
-            "key_levels": {},
-            "thesis": "AI briefing unavailable; no setup levels produced."
-            + (f" Defensive hold active: {hold_reason}" if defensive_hold and hold_reason else (" Defensive hold active." if defensive_hold else "")),
-        }
-
-        prompt = render(
-            "forex.briefing",
-            pair=pair,
-            current_price=current_price,
-            aligned_trend=aligned_trend,
-            trend_1h=regime_1h.get("trend"),
-            ema20_1h=regime_1h.get("ema_20"),
-            ema50_1h=regime_1h.get("ema_50"),
-            rsi14_1h=regime_1h.get("rsi_14"),
-            atr=atr,
-            trend_4h=regime_4h.get("trend"),
-            swing_high_4h=regime_4h.get("swing_high"),
-            swing_low_4h=regime_4h.get("swing_low"),
-            active_sessions=sessions.get("active_sessions"),
-            liquidity_rating=sessions.get("liquidity_rating"),
-            intraday_section=intraday_section,
-            strategy_section=gold_strategy_text,
-            hold_status="ACTIVE DEFENSIVE_HOLD" if defensive_hold else "NORMAL MARKET EXECUTION",
-            hold_detail=hold_reason if hold_reason else "None",
-            catalysts=high_impact_events[:3],
-        )
-
-        try:
-            briefing = generate_json_with_failover(
-                prompt_text=prompt,
-                temperature=0.2,
-                max_attempts=2,
-                default_fallback=default_fallback,
-                schema=ForexBriefing,
-            )
-
-            # Sanity validation on briefing keys
-            if (
-                not isinstance(briefing, dict)
-                or "market_bias" not in briefing
-                or "key_levels" not in briefing
-                or "thesis" not in briefing
-            ):
-                return default_fallback
-
-            levels = briefing.get("key_levels", {})
-            if (
-                "entry_1_aggressive_fvg" not in levels
-                or "stop_loss" not in levels
-                or "target_1" not in levels
-            ):
-                return default_fallback
-
-            # Ensure numeric float conversion
-            levels["entry_1_aggressive_fvg"] = float(levels.get("entry_1_aggressive_fvg", default_fallback["key_levels"]["entry_1_aggressive_fvg"]))
-            levels["entry_2_extreme_ob"] = float(levels.get("entry_2_extreme_ob", levels["entry_1_aggressive_fvg"]))
-            levels["stop_loss"] = float(levels["stop_loss"])
-            levels["target_1"] = float(levels.get("target_1", default_fallback["key_levels"]["target_1"]))
-            levels["target_2"] = float(levels.get("target_2", levels["target_1"]))
-
-            return briefing
-
-        except Exception as e:  # noqa: BLE001
-            self.logger.warning(f"Failed to generate LLM briefing, using fallback: {e}")
-            return default_fallback
-
-    async def execute(self, payload: dict[str, Any] | None = None) -> AgentResult:
-        payload = payload or {}
-        pair = payload.get("pair", "EURUSD").upper()
-        regime_data = payload.get("regime_data", {})
-        calendar_data = payload.get("calendar_data", {})
-
-        briefing = await self.synthesize_trade_briefing(
-            pair=pair,
-            regime_data=regime_data,
-            calendar_data=calendar_data,
-        )
-
-        return AgentResult(
-            status=AgentStatus.SUCCESS,
-            data={
-                "pair": pair,
-                "briefing": briefing,
-            },
-        )
+            answer = generate_json_with_failover(prompt_text=prompt, temperature=0.2, max_attempts=2, schema=Explanation)
+            thesis = str(answer.get("thesis", "")).strip()
+            if thesis:
+                return thesis, "llm"
+        except Exception as e:  # noqa: BLE001  any LLM failure falls back to the code's own words
+            logger.warning(f"Explanation unavailable, using the plain one: {e}")
+        return plain_explanation(setup, hold_reason), "code"
