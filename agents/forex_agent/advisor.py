@@ -21,89 +21,6 @@ class ForexAdvisor(BaseAgent):
     def __init__(self, name: str = "ForexAdvisor"):
         super().__init__(name=name)
 
-    def _build_deterministic_fallback(
-        self,
-        pair: str,
-        regime_data: dict[str, Any],
-        calendar_data: dict[str, Any],
-    ) -> dict[str, Any]:
-        """Provides a mathematically sound, deterministic briefing if LLM generation fails."""
-        trend = regime_data.get("aligned_trend", "RANGE").upper()
-        current_price = float(regime_data.get("current_price", 1.0850))
-        regime_1h = regime_data.get("regime_1h", {})
-        regime_15m = regime_data.get("regime_15m", {})
-
-        # For Gold or intraday scalping, prioritize 15M ATR for tighter day-trading bounds
-        if regime_15m and float(regime_15m.get("atr_14", 0.0)) > 0:
-            atr = float(regime_15m["atr_14"])
-        else:
-            atr = float(regime_1h.get("atr_14", 0.0015))
-        if atr <= 0:
-            atr = 5.0
-
-        defensive_hold = calendar_data.get("defensive_hold", False)
-        hold_reason = calendar_data.get("hold_reason", "")
-
-        decimals = 2
-        sl_multiplier = 1.2
-        tp_multiplier = 2.6
-
-        if trend == "BULLISH":
-            bias = "BULLISH"
-            entry_price = current_price
-            entry_1 = round(entry_price - 0.15 * atr, decimals)
-            entry_2 = round(entry_price - 0.20 * atr, decimals)
-            stop_loss = round(entry_price - sl_multiplier * atr, decimals)
-            target_1 = round(entry_price + 1.5 * atr, decimals)
-            target_2 = round(entry_price + tp_multiplier * atr, decimals)
-            thesis = (
-                f"Waiting for XAUUSD to tap the 4H, 1H, 30m, or 15m Order Block near {entry_2}. "
-                f"Upon a 5m ChoCh with FVG displacement, limit orders activate at 50% FVG ({entry_1}) and Extreme OB ({entry_2})."
-            )
-        elif trend == "BEARISH":
-            bias = "BEARISH"
-            entry_price = current_price
-            entry_1 = round(entry_price + 0.15 * atr, decimals)
-            entry_2 = round(entry_price + 0.20 * atr, decimals)
-            stop_loss = round(entry_price + sl_multiplier * atr, decimals)
-            target_1 = round(entry_price - 1.5 * atr, decimals)
-            target_2 = round(entry_price - tp_multiplier * atr, decimals)
-            thesis = (
-                f"Waiting for XAUUSD to tap the 4H, 1H, 30m, or 15m Order Block near {entry_2}. "
-                f"Upon a 5m ChoCh with FVG displacement, limit orders activate at 50% FVG ({entry_1}) and Extreme OB ({entry_2})."
-            )
-        else:
-            bias = "NEUTRAL"
-            entry_price = current_price
-            entry_1 = round(entry_price - 0.1 * atr, decimals)
-            entry_2 = round(entry_price - 0.2 * atr, decimals)
-            stop_loss = round(entry_price - sl_multiplier * atr, decimals)
-            target_1 = round(entry_price + 1.5 * atr, decimals)
-            target_2 = round(entry_price + tp_multiplier * atr, decimals)
-            thesis = (
-                "XAUUSD Intraday Standby: Consolidating ahead of institutional liquidity catalysts. "
-                "Awaiting clear sweep of session boundaries and 5m ChoCh to form entries."
-            )
-
-        if defensive_hold:
-            thesis = (
-                f"DEFENSIVE HOLD ACTIVE: {hold_reason or 'Upcoming high-impact macro catalyst presents severe slippage risk.'} "
-                f"Despite underlying {bias.lower()} bias, all new order executions remain paused until volatility subsides."
-            )
-
-        return {
-            "market_bias": bias,
-            "key_levels": {
-                "htf_ob_zone": f"{entry_2} - {entry_price}",
-                "entry_1_aggressive_fvg": entry_1,
-                "entry_2_extreme_ob": entry_2,
-                "stop_loss": stop_loss,
-                "target_1": target_1,
-                "target_2": target_2,
-            },
-            "thesis": thesis,
-        }
-
     async def synthesize_trade_briefing(
         self,
         pair: str,
@@ -150,7 +67,8 @@ class ForexAdvisor(BaseAgent):
         default_fallback = {
             "market_bias": "NEUTRAL",
             "key_levels": {},
-            "thesis": "AI briefing unavailable; no setup levels produced.",
+            "thesis": "AI briefing unavailable; no setup levels produced."
+            + (f" Defensive hold active: {hold_reason}" if defensive_hold and hold_reason else (" Defensive hold active." if defensive_hold else "")),
         }
 
         prompt = render(

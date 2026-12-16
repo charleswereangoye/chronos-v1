@@ -1,9 +1,8 @@
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, ClassVar
+from typing import Any
 
-import feedparser
 import requests
 
 from shared.base_agent import AgentResult, AgentStatus, BaseAgent
@@ -56,47 +55,20 @@ class EconomicEvent:
 class CalendarMonitor(BaseAgent):
     """The Macro Gatekeeper.
 
-    Ingests high-impact economic events (CPI, NFP, Central Bank decisions) using
-    feedparser and public ForexFactory / FairEconomy calendar feeds.
+    Ingests high-impact economic events (CPI, NFP, Central Bank decisions) from the
+    public ForexFactory / FairEconomy calendar feed.
     Flags an active DEFENSIVE_HOLD state if high-impact news is scheduled within
     30 minutes (or within 15 minutes post-release) to shield against spread slippage.
     """
 
     FF_JSON_URL = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
     FF_XML_URL = "https://nfs.faireconomy.media/ff_calendar_thisweek.xml"
-    DEFAULT_RSS_FEEDS: ClassVar[list[str]] = [
-        "https://feeds.finance.yahoo.com/rss/2.0/headline?s=EURUSD=X",
-    ]
 
     PRE_EVENT_BUFFER_MINUTES = 30.0
     POST_EVENT_BUFFER_MINUTES = 15.0
 
     def __init__(self, name: str = "CalendarMonitor"):
         super().__init__(name=name)
-
-    def fetch_rss_headlines(
-        self, feed_urls: list[str] | None = None
-    ) -> list[dict[str, str]]:
-        """Ingests financial headlines via feedparser for real-time macro context."""
-        headlines = []
-        urls = feed_urls or self.DEFAULT_RSS_FEEDS
-        for url in urls:
-            try:
-                parsed = feedparser.parse(url)
-                for entry in parsed.entries[:10]:
-                    headlines.append(
-                        {
-                            "title": entry.get("title", ""),
-                            "summary": entry.get("summary", ""),
-                            "link": entry.get("link", ""),
-                            "published": entry.get("published", ""),
-                        }
-                    )
-            except Exception as e:  # noqa: BLE001
-                self.logger.warning(
-                    f"Failed to fetch or parse RSS feed {url}: {e}"
-                )
-        return headlines
 
     def fetch_economic_calendar(
         self, custom_url: str | None = None
@@ -197,12 +169,8 @@ class CalendarMonitor(BaseAgent):
             if not self.is_high_impact(event):
                 continue
 
-            # Currency relevance filtering (allow ALL or matching currency)
-            if currencies and (
-                event.country not in currencies
-                and event.country != "ALL"
-                and "USD" not in currencies
-            ):
+            # Only events for the symbol's own currencies (or flagged ALL) can trigger a hold
+            if currencies and event.country not in currencies and event.country != "ALL":
                 continue
 
             # Time delta in minutes
@@ -274,9 +242,6 @@ class CalendarMonitor(BaseAgent):
         else:
             events = self.fetch_economic_calendar()
 
-        # Ingest RSS headlines via feedparser
-        headlines = self.fetch_rss_headlines()
-
         eval_result = self.evaluate_defensive_hold(
             events=events,
             pair=pair,
@@ -292,7 +257,6 @@ class CalendarMonitor(BaseAgent):
                 "hold_reason": eval_result["hold_reason"],
                 "trigger_event": eval_result["trigger_event"],
                 "high_impact_events": eval_result["high_impact_events"],
-                "rss_headlines": headlines[:5],
                 "checked_at": eval_result["checked_at"],
             },
         )
