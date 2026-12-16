@@ -1,5 +1,6 @@
 from shared.logger import get_logger
 from shared.llm import generate_json_with_failover
+from agents.social_agent.schemas import CriticVerdict
 
 logger = get_logger("CriticAgent")
 
@@ -41,7 +42,7 @@ Output ONLY a JSON object:
         
         # No "pass" fallback: if the critic can't run, the draft is marked unreviewed, never approved.
         try:
-            result = generate_json_with_failover(prompt_text=prompt, max_attempts=2)
+            result = generate_json_with_failover(prompt_text=prompt, max_attempts=2, schema=CriticVerdict)
         except Exception as e:
             logger.warning(f"Critic unavailable ({e}); the draft will be flagged as not reviewed.")
             return {"pass": False, "feedback": "", "unavailable": True}

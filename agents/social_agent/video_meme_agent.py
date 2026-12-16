@@ -5,6 +5,7 @@ from moviepy import VideoFileClip, CompositeVideoClip, ColorClip, ImageClip
 from shared.config import OUTPUT_DIR
 from shared.logger import get_logger
 from shared.llm import generate_json_with_failover
+from agents.social_agent.schemas import MemeCaption, MemeVideo
 
 logger = get_logger("VideoMemeAgent")
 
@@ -31,7 +32,7 @@ class VideoMemeAgent:
             "hashtags": "#trading #forex #xauusd"
         }
         try:
-            return generate_json_with_failover(prompt_text=prompt, max_attempts=2, default_fallback=fallback)
+            return generate_json_with_failover(prompt_text=prompt, max_attempts=2, default_fallback=fallback, schema=MemeVideo)
         except Exception as e:
             logger.error(f"Failed to generate meme content: {e}")
             return fallback
@@ -53,7 +54,7 @@ class VideoMemeAgent:
             "hashtags": "#trading #forex #crypto"
         }
         try:
-            return generate_json_with_failover(prompt_text=prompt, max_attempts=2, default_fallback=fallback)
+            return generate_json_with_failover(prompt_text=prompt, max_attempts=2, default_fallback=fallback, schema=MemeCaption)
         except Exception as e:
             logger.error(f"Failed to generate caption: {e}")
             return fallback
