@@ -18,4 +18,6 @@ Examples of unacceptable behavior include:
 * Publishing others' private information without explicit permission
 
 ## Enforcement
-Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the project maintainer at **charleswereangoye@gmail.com**. All complaints will be reviewed and investigated promptly and fairly.
+Report abusive, harassing or otherwise unacceptable behavior to the maintainer. For something that can be public, open an issue. For anything private, use the repository's private report form (**Security** tab → **Report a vulnerability**) and say it's a conduct report: only the maintainer sees it. All reports are reviewed promptly and fairly, and the reporter's privacy is respected.
+
+This Code of Conduct is adapted from the [Contributor Covenant](https://www.contributor-covenant.org), version 2.1.

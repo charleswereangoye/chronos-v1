@@ -1,6 +1,6 @@
 [project]
 name = "chronos"
-version = "1.0.0"
+version = "1.1.0"
 description = "Personal multi-agent assistant: gold-market scanner, job finder, social publisher and chat, supervised from Telegram."
 readme = "README.md"
 license = "MIT"

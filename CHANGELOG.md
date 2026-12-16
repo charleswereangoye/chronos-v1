@@ -1,0 +1,56 @@
+# Changelog
+
+All notable changes. Versions follow [semantic versioning](https://semver.org).
+
+## 1.1.0 (unreleased)
+
+Chronos becomes an open-source assistant anyone can install: personal data out of the
+code, agents as plug-ins, one gateway for every AI call, and code (not the AI) behind every number.
+
+### Upgrading from 1.0
+
+- Copy `config/profile.example.toml` to `config/profile.toml` and move your details there.
+- Run `uv sync --extra bot` (add `--extra models --extra voice --extra ocr` for the optional models).
+- The database (`data/chronos.db`) is created and migrated automatically.
+- The Forex agent is now the **Markets** agent: `FOREX_ACCOUNT_BALANCE` still works
+  (`MARKETS_ACCOUNT_BALANCE` is preferred), and buttons on old cards keep working.
+- The install group `forex` is now `markets`.
+
+### Platform
+
+- **Plug-in agents:** each agent describes itself in `agents/<folder>/agent.toml`. The menu and the doctor read them; agents can be switched off in the profile.
+- **`python -m core.doctor`:** checks the profile, keys, AI providers, each agent's install and keys, and the models, without printing secrets.
+- **Local database** for drafts awaiting approval, runs, AI call logs, the trade journal and reminders. It survives restarts.
+- **Lighter install:** `uv` with optional install groups; a multi-stage Docker image that runs as a non-root user.
+- **Strict CI:** lint, tests, prompt-version lock, offline prompt test sets, lock-file check, secret scan and a Docker build, all required.
+
+### AI
+
+- **One gateway** (`core.llm`) for every call: Gemini by default; Groq, OpenRouter, OpenAI, Anthropic and local models supported; per-task order, fallbacks, timeouts, a daily budget per agent, and every call logged.
+- **Structured outputs:** every JSON answer has a schema and is validated.
+- **Prompts as versioned files** with a test set each; `--live` runs them on the real AI.
+- **Chat and vision** use the gateway, with conversation turns and images and audio sent inline.
+
+### Safety and privacy
+
+- Owner-only bot; owner data and private repositories out of prompts by default.
+- Outside text (web pages, job listings, news, posts, email, calendar titles) is screened for prompt injection, by rules plus a small local model.
+- Personal details in email (phone, card and account numbers, codes) are masked before any AI sees them.
+- Templates escape their input; the Critic blocks a post when it can't review it.
+
+### Agents
+
+- **Markets** (was Forex): any symbol; swappable price data; code detects swings, breaks of structure, fair value gaps, order blocks and liquidity sweeps; your strategy as a settings file; entries, stop and targets computed by code, with the AI only explaining; split-entry risk check with at least 1:2 on the final target; news holds per currency; scans only in your session windows; a journal with replayed outcomes and a two-loss-a-day breaker; "is my entry good?".
+- **Daily Briefing** (was Daily Updates, not built in 1.0): read-only inbox (IMAP) and calendar (secret iCal link), email sorted by the AI, approvals and markets, on `/briefing`; optional reminders before events.
+- **Chat:** runs the other agents' read-only actions; voice notes transcribed locally; text in photos read locally.
+- **Jobs:** contact details from the profile; job listings ranked by a small local model that beats the old keyword filter (F1 0.87 vs 0.77 on a labelled set); tailoring never adds skills the profile doesn't have.
+- **Social:** Facebook and Instagram published and retried separately; replies to mentions on X become drafts for approval; one media library for the clip tool and the video agent; A/B scores feed the strategist.
+
+### Removed
+
+- Unused code: the content router, the old forex monitor, the legacy CLI and dead buttons.
+- The AI choosing trade levels, and the generic AI "executive briefing" email.
+
+## 1.0 (2026)
+
+The first version, built for one person.

@@ -1,79 +1,50 @@
-# 🤝 Contributing to Chronos
+# Contributing to Chronos
 
-Thank you for your interest in contributing to **Chronos**! We welcome contributions from developers, AI enthusiasts, and open-source contributors of all skill levels.
+Thanks for helping. Chronos is maintained by one person, so small, focused pull
+requests with tests are the easiest to review and merge.
 
----
+Please follow the [Code of Conduct](CODE_OF_CONDUCT.md). The rules every change follows are in
+[docs/ENGINEERING_STANDARDS.md](docs/ENGINEERING_STANDARDS.md); this page is the short version.
 
-## 🧭 Code of Conduct
-Please read and adhere to our [Code of Conduct](CODE_OF_CONDUCT.md) to ensure an inclusive, respectful environment for everyone.
+## Set up
 
----
-
-## 🚀 Getting Started
-
-### 1. Fork & Clone
 ```bash
-git clone https://github.com/<your-username>/chronos.git
-cd chronos
-```
-
-### 2. Branching Conventions
-We use structured branch names:
-- `feature/<agent-or-feature-name>` for new capabilities
-- `bugfix/<issue-name>` for fixing bugs
-- `docs/<topic>` for documentation improvements
-- `chore/<task>` for maintenance, tooling, and CI/CD
-
-Create your branch:
-```bash
-git checkout -b feature/awesome-agent
-```
-
-### 3. Local Environment Setup
-```bash
-# Install dependencies and dev tools (pytest, ruff) with uv
-uv sync --extra bot
-
-# Install the headless browser
+git clone https://github.com/<your-username>/chronos-v1.git
+cd chronos-v1
+uv sync --extra bot                               # add --extra models --extra voice --extra ocr if you work on those
 uv run playwright install --only-shell chromium
-
-# Run the checks CI runs
-uv run ruff check .
-uv run pytest
-
-# Configure environment
-cp .env.example .env  # Populate your API keys
+cp .env.example .env
+cp config/profile.example.toml config/profile.toml
 ```
 
----
+## Before you open a pull request
 
-## 🧪 Quality Standards & Testing
+These are the checks CI runs. All must pass:
 
-Before submitting a Pull Request, please ensure:
-1. **Formatting & Linting**:
-   ```bash
-   ruff check .
-   ```
-2. **Automated Tests**:
-   ```bash
-   pytest test_*.py -v
-   ```
-3. **Container Compatibility**:
-   ```bash
-   docker-compose build
-   ```
+```bash
+uv run ruff check .
+uv run pytest -q
+uv run python -m core.prompts check   # changed a prompt? bump its version, then: python -m core.prompts lock
+uv run python -m core.evals           # the prompts' test sets, offline
+uv lock --check                       # changed dependencies? run `uv lock` and commit uv.lock
+```
 
----
+CI also runs a secret scan (gitleaks) and builds the Docker image.
 
-## 📬 Submitting a Pull Request
-1. Commit your changes with descriptive messages:
-   ```bash
-   git commit -m "feat(social): add TikTok publisher connector"
-   ```
-2. Push to your fork:
-   ```bash
-   git push origin feature/awesome-agent
-   ```
-3. Open a Pull Request on GitHub against the `main` branch using the provided PR template.
+## What a good change looks like
 
-Thank you for making Chronos better!
+- **One change per pull request**, titled in [Conventional Commits](https://www.conventionalcommits.org/) style: `feat(markets): ...`, `fix(jobs): ...`, `docs: ...`.
+- **Tests come with it.** Every bug fix gets a test that fails without the fix. Tests never call a real API or touch a real account: replace network calls with `monkeypatch` (see `tests/conftest.py`).
+- **LLM features** use the gateway (`core.llm`, or `shared.llm` for agents), a prompt file with a version, a schema for JSON answers, and a small test set in the agent's `evals/` folder. An LLM never produces a number the user acts on: code computes it.
+- **No personal data in git.** Names, emails, phone numbers and keys live in `config/profile.toml`, `.env` or the database, which are all git-ignored. A test fails if a phone number or a non-example email appears in a tracked file. Use `example.com` addresses in fixtures, and put fixtures in `tests/fixtures/` (the `data/` folder name is git-ignored everywhere).
+- **Outward actions wait for approval.** Anything that posts, sends or publishes becomes a draft first.
+- **New dependencies** go in an optional install group in `pyproject.toml`, with a license that's MIT, Apache or BSD. Small models need an entry in `config/models.toml` with a pinned revision and checksums.
+
+## Adding an agent
+
+See [docs/WRITING_AN_AGENT.md](docs/WRITING_AN_AGENT.md).
+
+## Reporting problems
+
+- Bugs and ideas: open an issue.
+- Security problems: **don't open a public issue**. See [SECURITY.md](SECURITY.md).
