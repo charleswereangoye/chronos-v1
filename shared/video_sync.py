@@ -73,8 +73,10 @@ def find_audio_match(short_video_path, long_video_path, temp_dir):
         logger.error(f"Audio sync failed: {e}")
         return 0, 0
     finally:
-        if os.path.exists(short_wav): os.remove(short_wav)
-        if os.path.exists(long_wav): os.remove(long_wav)
+        if os.path.exists(short_wav):
+            os.remove(short_wav)
+        if os.path.exists(long_wav):
+            os.remove(long_wav)
 
 def extract_motion_signature(video_path, temp_dir, prefix):
     os.makedirs(temp_dir, exist_ok=True)

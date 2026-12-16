@@ -30,7 +30,6 @@ class ForexAdvisor(BaseAgent):
         current_price = float(regime_data.get("current_price", 1.0850))
         regime_1h = regime_data.get("regime_1h", {})
         regime_15m = regime_data.get("regime_15m", {})
-        is_gold = "XAU" in pair.upper() or "GOLD" in pair.upper()
 
         # For Gold or intraday scalping, prioritize 15M ATR for tighter day-trading bounds
         if regime_15m and float(regime_15m.get("atr_14", 0.0)) > 0:
@@ -80,7 +79,7 @@ class ForexAdvisor(BaseAgent):
             target_1 = round(entry_price + 1.5 * atr, decimals)
             target_2 = round(entry_price + tp_multiplier * atr, decimals)
             thesis = (
-                f"XAUUSD Intraday Standby: Consolidating ahead of institutional liquidity catalysts. "
+                "XAUUSD Intraday Standby: Consolidating ahead of institutional liquidity catalysts. "
                 "Awaiting clear sweep of session boundaries and 5m ChoCh to form entries."
             )
 

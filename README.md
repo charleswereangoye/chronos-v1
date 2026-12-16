@@ -156,21 +156,19 @@ TELEGRAM_BOT_TOKEN="secure_bot_token"
 
 ```bash
 # 1. Clone the repository
-git clone https://github.com/charleswereangoye/chronos.git
-cd chronos
+git clone https://github.com/charleswereangoye/chronos-v1.git
+cd chronos-v1
 
-# 2. Initialize the Python Virtual Environment
-python -m venv .venv
-source .venv/bin/activate  # Windows: .venv\Scripts\activate
+# 2. Install dependencies with uv (https://docs.astral.sh/uv/)
+#    `bot` installs every agent the Telegram bot loads today.
+#    Single agents: --extra forex | jobs | social | media
+uv sync --extra bot
 
-# 3. Install Core Dependencies
-pip install -r requirements.txt
+# 3. Install the headless browser (jobs and social agents)
+uv run playwright install --only-shell chromium
 
-# 4. Initialize Headless Browsers
-playwright install chromium
-
-# 5. Launch the Orchestrator
-python orchestrator/telegram_orchestrator.py
+# 4. Launch the Orchestrator
+uv run python orchestrator/telegram_orchestrator.py
 ```
 
 ### 5.4 Dockerized Deployment

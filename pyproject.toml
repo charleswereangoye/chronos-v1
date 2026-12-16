@@ -1,0 +1,68 @@
+[project]
+name = "chronos"
+version = "1.0.0"
+description = "Personal multi-agent assistant: gold-market scanner, job finder, social publisher and chat, supervised from Telegram."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12"
+authors = [{ name = "Charles Were" }]
+
+# Core: what every agent and the Telegram bot need.
+dependencies = [
+    "google-genai>=3.10,<4",
+    "python-dotenv>=1.2,<2",
+    "python-telegram-bot>=22.8,<23",
+    "httpx>=0.28,<1",
+    "requests>=2.34,<3",
+    "feedparser>=6.0,<7",
+]
+
+[project.optional-dependencies]
+# Install only the agents you run, e.g. `uv sync --extra forex`.
+# The Telegram bot currently imports forex, social and chat at start-up, so it
+# needs `bot`. Phase 2 makes those imports lazy so the groups can be mixed freely.
+forex = ["numpy>=2.5,<3"]
+jobs = [
+    "playwright>=1.66,<2",
+    "jinja2>=3.1,<4",
+    "beautifulsoup4>=4.15,<5",
+    "pypdf>=7.4,<8",
+    "colorthief>=0.2.1,<0.3",
+]
+social = [
+    "playwright>=1.66,<2",
+    "twifork>=2.5,<3",        # provides the `twikit` module
+    "pillow>=11.3,<12",
+]
+media = [
+    "moviepy==2.2.1",
+    "numpy>=2.5,<3",
+    "scipy>=1.18,<2",
+    "pillow>=11.3,<12",
+    "yt-dlp>=2026.12.12",
+]
+bot = ["chronos[forex,jobs,social,media]"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9,<10",
+    "pytest-asyncio>=1,<2",
+    "ruff>=0.16",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+extend-exclude = [".venv", "agents/*/state"]
+
+[tool.ruff.lint]
+# Start with the core correctness rules; Phase 4 adds ASYNC, S (security) and B.
+select = ["E4", "E7", "E9", "F"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+asyncio_mode = "auto"
+testpaths = ["tests"]

@@ -1,5 +1,4 @@
 import os
-import json
 import random
 import traceback
 from moviepy import VideoFileClip, CompositeVideoClip, ColorClip, ImageClip

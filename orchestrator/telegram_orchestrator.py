@@ -245,7 +245,6 @@ review_keyboard = [
     ["🚫 Cancel"],
 ]
 
-import subprocess
 
 
 async def clip_command_start(update, context):
@@ -329,7 +328,7 @@ async def download_video_robust(url, output_path):
                     await process.wait()
                     if process.returncode == 0:
                         return True, "", True # True, err, is_fallback
-        except Exception as e:
+        except Exception:
             pass
             
     # Fallback to yt-dlp
@@ -356,7 +355,7 @@ async def execute_clip_download(update, context, is_clip):
         )
     else:
         await update.message.reply_text(
-            f"⏳ Downloading full video... Please wait.",
+            "⏳ Downloading full video... Please wait.",
             reply_markup=ReplyKeyboardMarkup(main_menu_keyboard, resize_keyboard=True),
         )
 
@@ -395,7 +394,7 @@ async def execute_clip_download(update, context, is_clip):
 
     if success:
         await update.message.reply_text(
-            f"✅ Successfully clipped/downloaded video!"
+            "✅ Successfully clipped/downloaded video!"
         )
         try:
             with open(output_path, 'rb') as video_file:
@@ -418,7 +417,7 @@ async def execute_clip_download(update, context, is_clip):
     if os.path.exists(output_path):
         try:
             os.remove(output_path)
-        except:
+        except Exception:
             pass
 
     return MAIN_MENU
@@ -556,7 +555,7 @@ async def execute_original_source_search(update, context):
         logger.error(f"AI Search command failed: {type(e).__name__}: {e}")
         try:
             await update.message.reply_text("❌ Failed to run AI source search.")
-        except:
+        except Exception:
             pass
     finally:
         # Aggressive cleanup of all temp and output files to prevent storage leaks
@@ -564,7 +563,7 @@ async def execute_original_source_search(update, context):
             if 'f' in locals() and f and os.path.exists(f):
                 try:
                     os.remove(f)
-                except:
+                except Exception:
                     pass
         
     return MAIN_MENU
@@ -622,7 +621,6 @@ def format_forex_card(setup: dict, setup_id: str) -> tuple[str, InlineKeyboardMa
 
     if is_gold:
         header = "🥇 *CHRONOS GOLD (XAUUSD) DAY TRADE & SCALP ALERT*"
-        style_line = "• *Execution Profile:* `Intraday Scalp & Day Trade`\n"
         if regime_15m:
             r_trend = regime_15m.get("trend", "ALIGNED")
             try:
@@ -635,7 +633,6 @@ def format_forex_card(setup: dict, setup_id: str) -> tuple[str, InlineKeyboardMa
             intraday_line = ""
     else:
         header = "💱 *CHRONOS QUANTITATIVE FOREX ALERT*"
-        style_line = ""
         intraday_line = ""
 
     card = (

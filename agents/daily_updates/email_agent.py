@@ -78,7 +78,7 @@ Keep it punchy, well-structured, and inspiring.
         
         # If SMTP is configured and not DRY_RUN, send email
         smtp_configured = bool(self.smtp_user and self.smtp_pass and self.recipient)
-        if smtp_configured and not os.getenv("DRY_RUN", "false").lower() in ("true", "1"):
+        if smtp_configured and os.getenv("DRY_RUN", "false").lower() not in ("true", "1"):
             try:
                 msg = MIMEMultipart("alternative")
                 msg["Subject"] = "⚡ Chronos Daily Morning Briefing"
