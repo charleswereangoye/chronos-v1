@@ -1,9 +1,9 @@
 name = "daily_updates"
-title = "Daily Updates Agent"
-emoji = "📅"
+title = "Daily Briefing Agent"
+emoji = "☀️"
 order = 4
-status = "planned"
-description = "Will read your inbox and calendar and send a morning briefing and reminders. Not built yet."
+status = "ready"
+description = "Your day at a glance: today's calendar, email that needs you, what's waiting for approval and the markets. Read-only: it never sends email or changes your calendar."
 install_groups = ["briefing"]
 python_modules = ["icalendar", "dateutil"]
 
