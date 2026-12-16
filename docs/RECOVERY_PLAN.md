@@ -1,13 +1,39 @@
 # Chronos v1 recovery plan
 
-Written 2026-12-16. Status: **draft for your decisions** (see the end). Nothing in the code or on GitHub has been changed yet.
+Written 2026-12-16. Status: Phase 0 done; the rest is a draft for your decisions (see the end).
 
 ## The decision
 
-- **Keep going with v1** (this repo). Stop work on `chronos-v2`. Leave it private as a reference; we will copy in a few good pieces (SMC detectors, killzone gate, Meta resumable upload, LLM gateway) instead of rebuilding.
-- **Unarchive the GitHub repo** so it can take commits again. It stays public.
+Think of this as one product line with two releases, built to the same rulebook: [ENGINEERING_STANDARDS.md](ENGINEERING_STANDARDS.md).
+
+| | Chronos v1 (public, this repo) | Chronos v2 (private) |
+|---|---|---|
+| Role | The hardened, working assistant: Telegram, agents, models | The full product: core API + web dashboard + Telegram |
+| When | Now (Phases 0–7 below) | After v1 reaches v1.1 **and** your 3 screen designs are done |
+| Approach | Fix in place, one tested PR at a time | Keep v2's architecture, port v1's hardened agents and models into it, replace mock UI with your designs |
+
+- **Unarchive the GitHub repo** so it can take commits again. It stays public. *(Done.)*
 - **Fix v1 in place**, one small, tested change at a time. No big-bang rewrite.
 - The website gets designed **in Figma first** (3 key screens, from the prompts in `docs/FIGMA_PROMPTS.md`), then built from those designs. No more generated-looking UI.
+
+### Milestones
+
+| Tag | Repo | What's true when it's tagged |
+|---|---|---|
+| `v1.0` | v1 | History clean, repo reopened *(done)* |
+| `v1.1` | v1 | Lighter install, honest CI with all gates, logic out of Telegram, all agents fixed |
+| `v1.2` | v1 | LLM evals, model config, local models (Phase 6) |
+| `v1.3` | v1 | First trained models in production with model cards (Phase 7) |
+| `v2.0` | v2 | Same standards; web dashboard from your designs on real data; v1's agents and models ported |
+
+### v2 plan (after v1.1 and your designs; v1.2–v1.3 work is ported as it lands)
+
+1. Apply the standards to v2: honest CI, gitleaks, coverage gate, no default token, no mock fallbacks in production code.
+2. Port v1's hardened agents, prompts, evals and ONNX models into `core/chronos_core/agents/`.
+3. Build the web from your 3 designed screens; build the other 4 from the same components. Every screen on real API data from day one.
+4. Turn the Telegram client into a real thin bot on the same API.
+5. Replace keyword routing with the intent model + LLM tool calling.
+6. v1 then becomes a frozen reference again, with a link to v2.
 
 Your Google Drive has no Chronos documents, so this file and `REBUILD_PLAN.md` are the only plans.
 
@@ -124,6 +150,54 @@ Tests are organised as:
 2. We add a small FastAPI layer over `chronos/core/` (owner token, localhost only).
 3. We build the Next.js app from your Figma frames, screen by screen, each wired to real API data from the start. **No hardcoded sample data in the app**: empty states instead.
 4. Rules against generated-looking UI: no gradient text, no glass blur, no emoji as icons, no "AI-powered" copy, no stat cards with invented numbers, one accent colour, real labels taken from the code.
+
+### Phase 6: Local open-source models (after Phase 3)
+
+Goal: use small open models where they are good enough, so Chronos depends less on free-tier quotas and keeps working if a provider changes its terms. Gemini stays for the heavy reasoning.
+
+**Built to last, not tied to any model:**
+- Models are picked per *task* in one config file (`models.yaml`: `route_intent: ollama/qwen3:4b`, `forex_thesis: gemini/...`). Code asks for a task, never a model name.
+- One gateway with providers behind it: Gemini, Groq, Ollama. Fallback order is config too.
+- A model only changes after it passes that task's evals (Phase 4). Swapping in next year's better model is a config change plus a green eval run.
+- Pin exact model versions (Ollama tag/digest, Hugging Face revision) so results don't drift silently.
+- Ollama runs as its own container, so the main image stays small. Local models are an optional install group, `chronos[local]`.
+
+**Where small models fit** (this laptop: 14 GB RAM, no dedicated GPU, so 1–4B models on CPU):
+
+| Task | Model type | Example |
+|---|---|---|
+| Voice notes to text | Speech-to-text | faster-whisper (small) |
+| Narration for reels | Text-to-speech | Kokoro (82M), KittenTTS (~25 MB) |
+| Route chat to the right agent, tag jobs, short summaries, JSON extraction | Small LLM | Qwen3 / Gemma 3 at 1–4B via Ollama |
+| Job matching, searching chat memory | Embeddings | a small embedding model in SQLite (sqlite-vec) |
+| Fallback when Gemini quota runs out | Small LLM | same as above, replaces most Groq use |
+| Gold volatility context | Time-series foundation model | Chronos-Bolt, TimesFM 2.5 |
+
+**Rules for forex:** a forecasting model may only add *context* (expected volatility or range for the session). It never creates a signal or sets levels; the SMC detectors and risk guard still decide. It must beat a simple baseline (yesterday's range) in a backtest before it is shown at all.
+
+
+### Phase 7: Our own small neural networks
+
+Small models we train ourselves on Chronos's own data: a few hundred KB to a few MB each, running in milliseconds on the CPU. Usually they beat a big LLM on one narrow task, cost nothing per call, and give the same answer every time.
+
+| Model | Task | Trained on | Type |
+|---|---|---|---|
+| Setup scorer | Probability a detected gold setup reaches target before stop ("meta-labeling") | Signal journal + historical candles | Gradient boosting (LightGBM), then a small 1D-CNN to compare |
+| Volatility model | Expected range for the next session | Historical candles | Small LSTM/GRU or LightGBM, vs the previous day's range as baseline |
+| Intent router | Which agent should handle a chat message | Your past messages, labelled | Fine-tuned MiniLM / DistilBERT (~20–60 MB), or embeddings + logistic regression |
+| Job relevance | Whether a listing fits you (0–100) | Jobs you saved vs rejected | Embeddings + small MLP |
+| Post performance | Expected reach of a draft before you approve it | Real Meta insights | LightGBM on caption/time/format features |
+
+**ML standards they follow:**
+- Training happens offline in `ml/` (PyTorch, scikit-learn, LightGBM). Production loads only **ONNX** files through `onnxruntime`, so the app doesn't install PyTorch and stays light.
+- Each model has a **model card** (data, date range, metrics, known limits) and a version, stored in a small registry (`models/registry.yaml` + MLflow run locally for experiments).
+- Training data is versioned (a dataset hash recorded with each model). Splits respect time (train on the past, test on the future), so no look-ahead leaks.
+- A model ships only if it beats a simple baseline on held-out data. CI re-runs that check on a saved test set.
+- Live predictions are logged; a weekly job compares them with outcomes and flags drift.
+- Every model has a fallback when it's missing or unsure: the rule-based behaviour it replaced.
+- The setup scorer and volatility model only rank and add context. The detectors and risk guard still decide.
+
+Order: intent router first (quick, replaces keyword matching), then job relevance, then the forex models once the signal journal has enough outcomes (a few hundred at least).
 
 ## Definition of done for v1.1
 

@@ -1,5 +1,4 @@
 import os
-import asyncio
 import uuid
 import logging
 from playwright.async_api import async_playwright

@@ -31,16 +31,15 @@ git checkout -b feature/awesome-agent
 
 ### 3. Local Environment Setup
 ```bash
-# Create virtual environment
-python -m venv .venv
-source .venv/bin/activate  # On Windows: .venv\Scriptsctivate
+# Install dependencies and dev tools (pytest, ruff) with uv
+uv sync --extra bot
 
-# Install dependencies
-pip install -r requirements.txt
-pip install pytest ruff pytest-asyncio
+# Install the headless browser
+uv run playwright install --only-shell chromium
 
-# Install Playwright browser binaries
-playwright install chromium
+# Run the checks CI runs
+uv run ruff check .
+uv run pytest
 
 # Configure environment
 cp .env.example .env  # Populate your API keys

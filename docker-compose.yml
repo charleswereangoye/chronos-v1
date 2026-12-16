@@ -1,7 +1,7 @@
-version: '3.8'
 
 services:
   chronos_bot:
+    build: .
     image: localhost/chronos_chronos_bot:latest
     container_name: chronos_telegram_bot
     restart: unless-stopped
