@@ -12,6 +12,7 @@ services:
       # Live development mounts
       - ./agents:/app/agents
       - ./core:/app/core
+      - ./config:/app/config:ro
       - ./shared:/app/shared
       - ./orchestrator:/app/orchestrator
       - ./assets:/app/assets

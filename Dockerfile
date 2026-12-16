@@ -33,6 +33,7 @@ RUN if [ -x /app/.venv/bin/playwright ]; then \
 
 COPY --chown=chronos:chronos agents ./agents
 COPY --chown=chronos:chronos core ./core
+COPY --chown=chronos:chronos config ./config
 COPY --chown=chronos:chronos shared ./shared
 COPY --chown=chronos:chronos orchestrator ./orchestrator
 COPY --chown=chronos:chronos assets ./assets
