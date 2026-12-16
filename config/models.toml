@@ -1,0 +1,30 @@
+# Small local models Chronos can use. Model files are never committed: they are
+# downloaded once into data/models/<name>/<revision>/ and checked against the
+# checksums below.
+#
+# Download explicitly (Chronos never downloads models on its own unless
+# CHRONOS_AUTO_DOWNLOAD_MODELS=true):
+#     uv run python -m core.models download prompt_injection
+#
+# Every model must have a license in ALLOWED_LICENSES (core/models.py); CI checks this.
+
+[[model]]
+name = "prompt_injection"
+task = "Flags hidden instructions in text from the internet (job pages, news, mentions) before it reaches an LLM"
+license = "Apache-2.0"
+source = "https://huggingface.co/marklkelly/bert-tiny-injection-detector"
+revision = "a599dc7ab2552bca0d097e2b4afa7cb584638da4"
+# Calibrated by the model's authors: about 1% false alarms on their validation set
+threshold = 0.9403
+
+[[model.files]]
+path = "onnx/opset11/model.int8.onnx"
+save_as = "model.onnx"
+size = 4475735
+sha256 = "cdaba3d661f0568e46ab1c3b0dd9b789735757361bf3915758e832fe2abd1b0f"
+
+[[model.files]]
+path = "tokenizer.json"
+save_as = "tokenizer.json"
+size = 711396
+git_sha1 = "688882a79f44442ddc1f60d70334a7ff5df0fb47"

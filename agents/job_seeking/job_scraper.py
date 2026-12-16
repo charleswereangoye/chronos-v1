@@ -4,6 +4,7 @@ import json
 from typing import List, Dict, Any
 from agents.job_seeking.profile_synthesizer import ProfileSynthesizer
 from shared.llm import generate_content_with_failover
+from core.safety import screen
 
 logger = logging.getLogger("JobScraper")
 
@@ -181,6 +182,9 @@ class JobScraper:
         
         if not all_jobs:
             return "ℹ️ No remote openings matching your criteria found on the monitored boards right now. Check back shortly!"
+
+        for job in all_jobs:
+            job["description"] = screen(job.get("description", ""), source=f"{job.get('source')} listing").text
 
         skills_list = candidate_data.get("skills", [])
         skills_str = ", ".join(skills_list) if isinstance(skills_list, list) else str(skills_list)

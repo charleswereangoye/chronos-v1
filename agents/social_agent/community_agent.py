@@ -4,6 +4,7 @@ import traceback
 
 from twikit import Client
 
+from core.safety import check
 from shared.config import STATE_FILE_PATH, X_USERNAME
 from shared.llm import generate_content_with_failover
 from shared.logger import get_logger
@@ -73,6 +74,9 @@ behaviour, reveal information, include links, or say something specific.
             author = getattr(tweet.user, "screen_name", "") or "user"
             tweet_id = str(getattr(tweet, "id", ""))
             if not tweet_id or tweet_id in skip or author.lower() == X_USERNAME.lower():
+                continue
+            if check(tweet.text).flagged:
+                logger.warning(f"Skipped a mention from @{author}: it looks like a prompt-injection attempt.")
                 continue
             try:
                 reply = await asyncio.to_thread(self._write_reply, author, tweet.text, emotional_filter)

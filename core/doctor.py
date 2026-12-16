@@ -11,7 +11,7 @@ import sys
 
 from dotenv import load_dotenv
 
-from core import registry
+from core import models, registry
 from core.profile import load_profile, profile_path
 
 OK, WARN, FAIL = "ok  ", "warn", "FAIL"
@@ -75,6 +75,19 @@ def report() -> tuple[list[str], bool]:
             lines.append(_line(OK, f"{name}: ready"))
         for key, purpose in c.missing_optional.items():
             lines.append(f"         optional: set {key} to {purpose}")
+
+    lines.append("Models (optional)")
+    import importlib.util
+
+    runtime = all(importlib.util.find_spec(m) for m in ("onnxruntime", "tokenizers"))
+    for spec in models.registry().values():
+        if models.is_downloaded(spec.name) and runtime:
+            lines.append(_line(OK, f"{spec.name}: ready"))
+        elif not runtime:
+            lines.append(_line(WARN, f"{spec.name}: using built-in rules; run: uv sync --extra models"))
+        else:
+            size = spec.download_size / 1_048_576
+            lines.append(_line(WARN, f"{spec.name}: using built-in rules; run: uv run python -m core.models download {spec.name} ({size:.1f} MB)"))
 
     lines.append("")
     lines.append("Ready to start the bot." if can_start else "Fix the FAIL lines above before starting the bot.")

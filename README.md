@@ -180,6 +180,19 @@ uv run python -m core.doctor
 
 Drafts waiting for your approval, trade ideas and a record of every agent run are kept in a local SQLite database, `data/chronos.db` (git-ignored, readable only by you). They survive restarts: send `/drafts` to the bot to reopen a social draft you hadn't finished reviewing. Trade ideas expire after 2 hours. Set `CHRONOS_DATA_DIR` to keep the data elsewhere. Back it up by copying the `data/` folder.
 
+### Prompt-injection check (optional model)
+
+Text from the internet (job pages, job board listings, RSS news, posts on X) is screened before it reaches the LLM, and passages that try to give it instructions are left out. Mentions that look like injection attempts get no reply draft.
+
+By default this uses built-in pattern rules. For better accuracy, install the small local model (Apache-2.0, about 5 MB, plus the `models` install group):
+
+```bash
+uv sync --extra models
+uv run python -m core.models download prompt_injection
+```
+
+Chronos never downloads models on its own unless you set `CHRONOS_AUTO_DOWNLOAD_MODELS=true`. Downloaded files are checked against the checksums in `config/models.toml`.
+
 ### 5.4 Local Development Setup
 
 ```bash

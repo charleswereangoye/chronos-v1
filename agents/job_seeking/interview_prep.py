@@ -3,6 +3,7 @@ import logging
 from playwright.async_api import async_playwright
 from agents.job_seeking.profile_synthesizer import ProfileSynthesizer
 from agents.job_seeking.html_cleaner import clean_html_to_text
+from core.safety import screen
 from shared.llm import generate_content_with_failover
 
 logger = logging.getLogger("InterviewPrepBot")
@@ -26,7 +27,7 @@ class InterviewPrepBot:
             logger.warning(f"Failed to scrape job description from {url}: {e}")
             raw_html = f"Job Posting URL: {url}"
             
-        return clean_html_to_text(raw_html, max_chars=4500)
+        return screen(clean_html_to_text(raw_html, max_chars=4500), source=f"job page {url}").text
 
     async def generate_prep_guide(self, url_or_text: str) -> str:
         if url_or_text.startswith("http://") or url_or_text.startswith("https://"):
