@@ -66,7 +66,7 @@ class JobScraper:
 
         return True
 
-    def fetch_remotive_jobs(self, seniority_level: str = "junior") -> List[Dict[str, Any]]:
+    def fetch_remotive_jobs(self, seniority_level: str = "junior", filter_jobs: bool = True) -> List[Dict[str, Any]]:
         try:
             url = "https://remotive.com/api/remote-jobs?category=software-dev&limit=40"
             resp = requests.get(url, timeout=10)
@@ -77,7 +77,7 @@ class JobScraper:
                     title = j.get("title", "")
                     tags = j.get("tags", [])
                     desc = (j.get("description") or "")[:400]
-                    if self.is_relevant_job(title, tags, desc, seniority_level):
+                    if not filter_jobs or self.is_relevant_job(title, tags, desc, seniority_level):
                         filtered.append({
                             "source": "Remotive",
                             "title": title,
@@ -86,12 +86,12 @@ class JobScraper:
                             "tags": tags,
                             "description": desc
                         })
-                return filtered[:12]
+                return filtered[:12 if filter_jobs else 30]
         except Exception as e:
             logger.warning(f"Failed to fetch Remotive jobs: {e}")
         return []
 
-    def fetch_arbeitnow_jobs(self, seniority_level: str = "junior") -> List[Dict[str, Any]]:
+    def fetch_arbeitnow_jobs(self, seniority_level: str = "junior", filter_jobs: bool = True) -> List[Dict[str, Any]]:
         try:
             url = "https://www.arbeitnow.com/api/job-board-api"
             resp = requests.get(url, timeout=10)
@@ -102,7 +102,7 @@ class JobScraper:
                     title = j.get("title", "")
                     tags = j.get("tags", [])
                     desc = (j.get("description") or "")[:400]
-                    if self.is_relevant_job(title, tags, desc, seniority_level):
+                    if not filter_jobs or self.is_relevant_job(title, tags, desc, seniority_level):
                         filtered.append({
                             "source": "Arbeitnow",
                             "title": title,
@@ -111,12 +111,12 @@ class JobScraper:
                             "tags": tags,
                             "description": desc
                         })
-                return filtered[:12]
+                return filtered[:12 if filter_jobs else 30]
         except Exception as e:
             logger.warning(f"Failed to fetch Arbeitnow jobs: {e}")
         return []
 
-    def fetch_remoteok_jobs(self, seniority_level: str = "junior") -> List[Dict[str, Any]]:
+    def fetch_remoteok_jobs(self, seniority_level: str = "junior", filter_jobs: bool = True) -> List[Dict[str, Any]]:
         try:
             headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
             resp = requests.get("https://remoteok.com/api", headers=headers, timeout=10)
@@ -128,7 +128,7 @@ class JobScraper:
                         title = j.get("position", "")
                         tags = j.get("tags", [])
                         desc = (j.get("description") or "")[:400]
-                        if self.is_relevant_job(title, tags, desc, seniority_level):
+                        if not filter_jobs or self.is_relevant_job(title, tags, desc, seniority_level):
                             filtered.append({
                                 "source": "RemoteOK",
                                 "title": title,
@@ -137,12 +137,12 @@ class JobScraper:
                                 "tags": tags,
                                 "description": desc
                             })
-                return filtered[:12]
+                return filtered[:12 if filter_jobs else 30]
         except Exception as e:
             logger.warning(f"Failed to fetch RemoteOK jobs: {e}")
         return []
 
-    def fetch_jobicy_jobs(self, seniority_level: str = "junior") -> List[Dict[str, Any]]:
+    def fetch_jobicy_jobs(self, seniority_level: str = "junior", filter_jobs: bool = True) -> List[Dict[str, Any]]:
         try:
             url = "https://jobicy.com/api/v2/remote-jobs?count=30&tag=software-engineering"
             resp = requests.get(url, timeout=10)
@@ -153,7 +153,7 @@ class JobScraper:
                     title = j.get("jobTitle", "")
                     tags = j.get("jobType", [])
                     desc = (j.get("jobExcerpt") or "")[:400]
-                    if self.is_relevant_job(title, tags, desc, seniority_level):
+                    if not filter_jobs or self.is_relevant_job(title, tags, desc, seniority_level):
                         filtered.append({
                             "source": "Jobicy",
                             "title": title,
@@ -162,7 +162,7 @@ class JobScraper:
                             "tags": tags,
                             "description": desc
                         })
-                return filtered[:10]
+                return filtered[:10 if filter_jobs else 30]
         except Exception as e:
             logger.warning(f"Failed to fetch Jobicy jobs: {e}")
         return []
@@ -174,12 +174,19 @@ class JobScraper:
         seniority = candidate_data.get("seniority_level", "junior")
         logger.info(f"Scanning remote job boards matching candidate level: '{seniority}'...")
 
-        all_jobs = (
-            self.fetch_remotive_jobs(seniority_level=seniority)
-            + self.fetch_arbeitnow_jobs(seniority_level=seniority)
-            + self.fetch_remoteok_jobs(seniority_level=seniority)
-            + self.fetch_jobicy_jobs(seniority_level=seniority)
-        )
+        # With the relevance model, fetch listings unfiltered and let it rank them;
+        # without it, each board's keyword filter applies as before
+        from agents.job_seeking import relevance
+
+        use_model = relevance.embedder() is not None
+        boards = (self.fetch_remotive_jobs, self.fetch_arbeitnow_jobs, self.fetch_remoteok_jobs, self.fetch_jobicy_jobs)
+        all_jobs = [j for fetch in boards for j in fetch(seniority_level=seniority, filter_jobs=not use_model)]
+        if use_model:
+            all_jobs = relevance.relevant(
+                all_jobs, candidate_data,
+                keyword_filter=lambda j: self.is_relevant_job(j["title"], j.get("tags", []), j.get("description", ""), seniority),
+            )
+            logger.info(f"Relevance model kept {len(all_jobs)} listings, best first.")
         
         if not all_jobs:
             return "ℹ️ No remote openings matching your criteria found on the monitored boards right now. Check back shortly!"
