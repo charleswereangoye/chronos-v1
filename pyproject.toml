@@ -42,13 +42,18 @@ media = [
     "pillow>=11.3,<12",
     "yt-dlp>=2026.12.12",
 ]
+# Daily Briefing: reading a calendar's iCal link (repeating events, time zones)
+briefing = [
+    "icalendar>=6.1,<8",
+    "python-dateutil>=2.8,<3",
+]
 # Small local models (prompt-injection check). Optional: without them Chronos
 # falls back to simple pattern rules. Model files download on first use.
 models = [
     "onnxruntime>=1.20,<2",
     "tokenizers>=0.20,<1",
 ]
-bot = ["chronos[markets,jobs,social,media]"]
+bot = ["chronos[markets,jobs,social,media,briefing]"]
 
 [dependency-groups]
 dev = [

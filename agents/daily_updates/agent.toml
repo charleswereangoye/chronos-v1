@@ -4,3 +4,11 @@ emoji = "📅"
 order = 4
 status = "planned"
 description = "Will read your inbox and calendar and send a morning briefing and reminders. Not built yet."
+install_groups = ["briefing"]
+python_modules = ["icalendar", "dateutil"]
+
+[env.optional]
+IMAP_USER = "read your inbox (with IMAP_PASSWORD, an app password)"
+IMAP_PASSWORD = "the app password for IMAP_USER"
+CALENDAR_ICS_URL = "read your calendar from its secret iCal address"
+BRIEFING_TIMEZONE = "your time zone for 'today', e.g. Africa/Nairobi (default UTC)"
