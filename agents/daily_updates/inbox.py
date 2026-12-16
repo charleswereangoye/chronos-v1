@@ -170,3 +170,66 @@ def fetch_recent(hours: int = 24, limit: int = MAX_MESSAGES, settings: InboxSett
             conn.logout()
         except Exception:
             pass
+
+
+@dataclass
+class AlertMail:
+    sender_email: str
+    subject: str
+    received: datetime | None
+    html: str  # the HTML part (untrusted: callers screen anything they pass on)
+
+
+def fetch_from_senders(senders: list[str], days: int = 3, per_sender: int = 3, max_bytes: int = 200_000,
+                       settings: InboxSettings | None = None) -> list[AlertMail]:
+    """The latest messages from these senders (e.g. job alert emails), read-only, with their HTML.
+
+    Job alerts are long HTML emails, so up to `max_bytes` of each is read: only these
+    few messages, never the whole inbox. Raises InboxError.
+    """
+    settings = settings or InboxSettings.from_env()
+    if settings is None:
+        raise InboxError("Email isn't set up: add IMAP_USER and IMAP_PASSWORD (an app password) to .env.")
+    since = (datetime.now(UTC) - timedelta(days=days)).strftime("%d-%b-%Y")
+    try:
+        conn = imaplib.IMAP4_SSL(settings.host, settings.port, timeout=TIMEOUT)
+    except (OSError, socket.timeout) as e:
+        raise InboxError(f"Can't reach {settings.host}: {e}") from e
+    out: list[AlertMail] = []
+    try:
+        try:
+            conn.login(settings.user, settings.password)
+        except imaplib.IMAP4.error as e:
+            raise InboxError(f"{settings.host} refused the login. Check IMAP_USER and the app password. ({e})") from e
+        if conn.select("INBOX", readonly=True)[0] != "OK":  # EXAMINE: nothing can be changed
+            raise InboxError("Couldn't open the inbox.")
+        for sender in senders:
+            status, data = conn.uid("SEARCH", None, "SINCE", since, "FROM", f'"{sender}"')
+            if status != "OK":
+                continue
+            for uid in reversed((data[0] or b"").split()[-per_sender:]):
+                status, parts = conn.uid("FETCH", uid, f"(BODY.PEEK[]<0.{max_bytes}>)")
+                if status != "OK" or not parts or not isinstance(parts[0], tuple):
+                    continue
+                msg = email.message_from_bytes(parts[0][1])
+                html = ""
+                for part in msg.walk():
+                    if part.get_content_type() == "text/html":
+                        try:
+                            html = (part.get_payload(decode=True) or b"").decode(part.get_content_charset() or "utf-8", errors="replace")
+                        except Exception:
+                            html = ""
+                        break
+                try:
+                    received = parsedate_to_datetime(msg.get("Date")) if msg.get("Date") else None
+                except (TypeError, ValueError):
+                    received = None
+                out.append(AlertMail(parseaddr(_header(msg.get("From")))[1].lower(), _header(msg.get("Subject")), received, html))
+        return out
+    except imaplib.IMAP4.error as e:
+        raise InboxError(f"IMAP error: {e}") from e
+    finally:
+        try:
+            conn.logout()
+        except Exception:
+            pass

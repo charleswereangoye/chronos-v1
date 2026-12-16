@@ -88,7 +88,8 @@ def test_github_skips_private_repos_unless_allowed(monkeypatch):
 
 PHONE = re.compile(r"\+\d{1,3}[\s-]?\d{3}[\s-]?\d{3}[\s-]?\d{3}")
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
-ALLOWED_EMAIL_DOMAINS = ("example.com", "example.org", "users.noreply.github.com")
+# Service senders the job agent looks for (alert emails), not personal addresses
+ALLOWED_EMAIL_DOMAINS = ("example.com", "example.org", "users.noreply.github.com", "linkedin.com", "indeed.com", "glassdoor.com")
 SCANNED = ("agents/", "core/", "shared/", "orchestrator/", "config/", "tests/")
 
 
