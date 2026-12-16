@@ -5,6 +5,7 @@ from playwright.async_api import async_playwright
 from jinja2 import Environment
 from agents.job_seeking.profile_synthesizer import ProfileSynthesizer
 from agents.job_seeking.html_cleaner import clean_html_to_text
+from core.safety import screen
 from shared.llm import generate_content_with_failover
 
 logger = logging.getLogger("CoverLetterGenerator")
@@ -142,7 +143,10 @@ class CoverLetterGenerator:
                     "Please copy and paste the raw text of the job description into the chat instead of sending the URL."
                 )
 
-        # 2. LLM Validation to ensure it's a real job description and not a redirect/generic page
+        # 2. Drop passages that try to give the LLM instructions (the page is untrusted)
+        cleaned_text = screen(cleaned_text, source=f"job page {url}").text
+
+        # 3. LLM Validation to ensure it's a real job description and not a redirect/generic page
         if not self._validate_job_description(cleaned_text):
             logger.warning("LLM Validation failed: The scraped text does not look like a job description.")
             raise ValueError(

@@ -1,5 +1,6 @@
 import feedparser
 from shared.logger import get_logger
+from core.safety import screen
 from shared.llm import generate_json_with_failover
 
 logger = get_logger("MonitorAgent")
@@ -28,7 +29,7 @@ class MonitorAgent:
                         title = getattr(entry, 'title', '')
                         summary = getattr(entry, 'summary', '')
                         if title or summary:
-                            news_snippets.append(f"Title: {title}\nSummary: {summary}")
+                            news_snippets.append(screen(f"Title: {title}\nSummary: {summary}", source=f"RSS {url}").text)
                 except Exception as feed_err:
                     logger.warning(f"Failed to parse monitor feed {url}: {feed_err}")
         except Exception as e:

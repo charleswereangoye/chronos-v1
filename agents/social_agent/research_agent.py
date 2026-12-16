@@ -5,6 +5,7 @@ from twikit import Client
 
 from shared.config import STATE_FILE_PATH
 from shared.logger import get_logger
+from core.safety import screen
 from shared.llm import generate_content_with_failover
 
 logger = get_logger("ResearchAgent")
@@ -31,7 +32,7 @@ class ResearchAgent:
                         title = getattr(entry, 'title', '')
                         summary = getattr(entry, 'summary', '')
                         if title or summary:
-                            news_snippets.append(f"Title: {title}\nSummary: {summary}")
+                            news_snippets.append(screen(f"Title: {title}\nSummary: {summary}", source=f"RSS {url}").text)
                 except Exception as feed_err:
                     logger.warning(f"Error parsing RSS feed {url}: {feed_err}")
         except Exception as e:
@@ -76,7 +77,7 @@ class ResearchAgent:
                     twikit_client.set_cookies(cookies_dict)
                     tweets = await twikit_client.search_tweet("(#XAUUSD OR #Forex) min_faves:10", "Latest", count=10)
                     if tweets:
-                        texts = [tweet.text for tweet in tweets[:5]]
+                        texts = [screen(tweet.text, source="X search").text for tweet in tweets[:5]]
                         sentiment_prompt = f"Analyze these recent tweets and summarize the current retail trader sentiment (panic, hype, greed, frustration) in 1 sentence: {texts}"
                         resp = generate_content_with_failover(prompt_text=sentiment_prompt)
                         retail_sentiment = resp.text.strip()

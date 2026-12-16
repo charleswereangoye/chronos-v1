@@ -34,3 +34,13 @@ def _example_profile(monkeypatch):
 def _temp_database(monkeypatch, tmp_path):
     """Each test gets its own empty database file, never data/chronos.db."""
     monkeypatch.setenv("CHRONOS_DATA_DIR", str(tmp_path / "data"))
+
+
+@pytest.fixture(autouse=True)
+def _fresh_safety_classifier():
+    """The injection classifier is cached per process; each test decides for itself."""
+    from core import safety
+
+    safety._classifier.cache_clear()
+    yield
+    getattr(safety._classifier, "cache_clear", lambda: None)()  # a test may have replaced it
