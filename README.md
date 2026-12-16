@@ -180,6 +180,28 @@ uv run python -m core.doctor
 
 Drafts waiting for your approval, trade ideas and a record of every agent run are kept in a local SQLite database, `data/chronos.db` (git-ignored, readable only by you). They survive restarts: send `/drafts` to the bot to reopen a social draft you hadn't finished reviewing. Trade ideas expire after 2 hours. Set `CHRONOS_DATA_DIR` to keep the data elsewhere. Back it up by copying the `data/` folder.
 
+### AI providers
+
+Every AI call goes through one gateway configured in `config/llm.toml`. Gemini is the default; Groq, OpenRouter, OpenAI, Anthropic and local models (Ollama, LM Studio) are supported. A provider is used when its key is in `.env` (local servers need none) and it has a model name. If one fails, the next is tried.
+
+To change models, order or limits without editing the shared file, create `config/llm.local.toml` (git-ignored) with only what you want to override:
+
+```toml
+[providers.openai]
+model = "your-model-name"
+
+[routing]
+default = ["openai", "gemini"]
+
+[routing.tasks]
+"social.creator_agent" = ["ollama", "gemini"]   # per task: <agent>.<module>
+
+[budget]
+daily_calls_per_agent = 300
+```
+
+Each call is logged (provider, model, time, size, tokens) in the local database, and each agent has a daily call limit. `uv run python -m core.doctor` shows which providers are ready and today's usage. Voice notes and images in the chat agent still need Gemini.
+
 ### Prompt-injection check (optional model)
 
 Text from the internet (job pages, job board listings, RSS news, posts on X) is screened before it reaches the LLM, and passages that try to give it instructions are left out. Mentions that look like injection attempts get no reply draft.

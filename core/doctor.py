@@ -47,14 +47,36 @@ def report() -> tuple[list[str], bool]:
     if owner and not owner.isdigit():
         lines.append(_line(FAIL, "OWNER_TELEGRAM_ID must be your numeric Telegram user ID"))
         can_start = False
-    gemini = [k for k in os.environ if k == "GEMINI_API_KEY" or k.startswith("GEMINI_API_KEY_")]
-    gemini = [k for k in gemini if os.getenv(k)]
-    if gemini:
-        lines.append(_line(OK, f"Gemini: {len(gemini)} key(s)"))
-    else:
-        lines.append(_line(FAIL, "no GEMINI_API_KEY or GEMINI_API_KEY_1 set"))
+    lines.append("AI providers (config/llm.toml)")
+    from core.llm import config as llm_config
+    from core.llm.providers import build
+
+    cfg = llm_config.load()
+    ready = []
+    for name, pc in cfg.providers.items():
+        provider = build(name, pc)
+        if provider.available():
+            ready.append(name)
+            detail = f"{len(provider.keys())} key(s)" if pc.type == "gemini" else pc.model
+            lines.append(_line(OK, f"{name}: {detail}"))
+        elif pc.type != "gemini" and pc.api_key_env and os.getenv(pc.api_key_env) and not pc.model:
+            lines.append(_line(WARN, f"{name}: key set but no model; set [providers.{name}] model in config/llm.local.toml"))
+    if not ready:
+        lines.append(_line(FAIL, "no AI provider configured: set GEMINI_API_KEY (or another provider's key) in .env"))
         can_start = False
-    lines.append(_line(OK if os.getenv("GROQ_API_KEY") else WARN, "GROQ_API_KEY (fallback when Gemini fails)"))
+    else:
+        order = [n for n in cfg.routing.default if n in ready]
+        lines.append(f"         default order: {' -> '.join(order) or 'none of the configured providers'}")
+    try:
+        from core.llm import usage_today
+
+        used = usage_today()
+        limit = cfg.budget.daily_calls_per_agent
+        if used:
+            summary = ", ".join(f"{a} {n}" + (f"/{limit}" if limit else "") for a, n in sorted(used.items()))
+            lines.append(f"         calls today: {summary}")
+    except Exception:
+        pass
 
     lines.append("Agents")
     for manifest in registry.all_agents():

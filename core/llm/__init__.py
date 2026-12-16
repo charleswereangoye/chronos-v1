@@ -1,0 +1,162 @@
+"""One entry point for every LLM call in Chronos.
+
+    from core import llm
+    text = llm.generate("Summarise ...", system="You are ...").text
+    data = llm.generate_json("Return JSON with ...")
+
+- Providers come from config/llm.toml (Gemini first by default). Each task can
+  have its own order; unconfigured providers are skipped; on an error the next
+  one is tried.
+- Each call is tagged with a task, "<agent>.<module>", worked out from the
+  calling module (e.g. "social.creator_agent"), or passed explicitly.
+- Every attempt is logged to the llm_calls table (provider, model, latency,
+  size, tokens when the API reports them, error) and counts towards the
+  agent's daily budget.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import sys
+import time
+from datetime import UTC, datetime
+from typing import Any
+
+from core.db import connect, now
+from core.llm import config as llm_config
+from core.llm.providers import Completion, ProviderError, Request, build
+
+logger = logging.getLogger(__name__)
+
+__all__ = ["BudgetExceeded", "Completion", "NoProvider", "LLMError", "generate", "generate_json", "usage_today"]
+
+
+class LLMError(RuntimeError):
+    """Every configured provider failed."""
+
+
+class NoProvider(LLMError):
+    """No provider is configured for this task (no API keys or models set)."""
+
+
+class BudgetExceeded(LLMError):
+    """The agent reached its daily LLM call limit."""
+
+
+def _agent_folders() -> dict[str, str]:
+    from core import registry
+
+    return {m.folder: m.name for m in registry.all_agents()}
+
+
+def infer_task(depth: int = 2) -> str:
+    """'<agent>.<module>' for the code that called into the LLM layer."""
+    frame = sys._getframe(depth)
+    while frame and frame.f_globals.get("__name__", "").startswith(("core.llm", "shared.llm")):
+        frame = frame.f_back
+    module = frame.f_globals.get("__name__", "unknown") if frame else "unknown"
+    parts = module.split(".")
+    if len(parts) >= 3 and parts[0] == "agents":
+        return f"{_agent_folders().get(parts[1], parts[1])}.{parts[-1]}"
+    return module
+
+
+def _log(task: str, provider: str, model: str, ok: bool, error: str | None, started: float, prompt: str, completion: Completion | None) -> None:
+    try:
+        with connect() as conn:
+            conn.execute(
+                "INSERT INTO llm_calls (task, agent, provider, model, ok, error, latency_ms, input_chars, output_chars,"
+                " input_tokens, output_tokens, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    task, task.split(".")[0], provider, model, int(ok), (error or "")[:500] or None,
+                    int((time.monotonic() - started) * 1000), len(prompt),
+                    len(completion.text) if completion else 0,
+                    completion.input_tokens if completion else None,
+                    completion.output_tokens if completion else None,
+                    now(),
+                ),
+            )
+    except Exception as e:  # logging must never break the call
+        logger.warning("Could not log LLM call: %s", e)
+
+
+def usage_today(agent: str | None = None) -> dict[str, int]:
+    """Calls made today (UTC) per agent."""
+    day = datetime.now(UTC).date().isoformat()
+    query = "SELECT agent, COUNT(*) FROM llm_calls WHERE created_at >= ?"
+    args: list[Any] = [day]
+    if agent:
+        query += " AND agent = ?"
+        args.append(agent)
+    with connect() as conn:
+        return {row[0]: row[1] for row in conn.execute(query + " GROUP BY agent", args)}
+
+
+def generate(
+    prompt: str,
+    *,
+    task: str | None = None,
+    system: str | None = None,
+    temperature: float | None = None,
+    json_mode: bool = False,
+    attempts: int = 3,
+) -> Completion:
+    """Text from the first provider that answers. Raises LLMError if none does."""
+    task = task or infer_task()
+    agent = task.split(".")[0]
+    cfg = llm_config.load()
+
+    limit = cfg.budget.daily_calls_per_agent
+    if limit and usage_today(agent).get(agent, 0) >= limit:
+        raise BudgetExceeded(f"{agent} reached its daily limit of {limit} LLM calls (config/llm.toml [budget])")
+
+    req = Request(prompt=prompt, system=system, temperature=temperature, json_mode=json_mode)
+    errors: list[str] = []
+    tried = False
+    for name in cfg.order_for(task):
+        pc = cfg.providers.get(name)
+        if pc is None:
+            continue
+        provider = build(name, pc)
+        if not provider.available():
+            continue
+        tried = True
+        started = time.monotonic()
+        model = pc.model or (pc.models[0] if pc.models else "")
+        try:
+            completion = provider.complete(req, attempts=attempts) if pc.type == "gemini" else provider.complete(req)
+        except ProviderError as e:
+            _log(task, name, model, False, str(e), started, prompt, None)
+            errors.append(f"{name}: {e}")
+            logger.warning("LLM provider %s failed for %s: %s", name, task, e)
+            continue
+        _log(task, name, completion.model, True, None, started, prompt, completion)
+        return completion
+
+    if not tried:
+        raise NoProvider(f"No LLM provider configured for {task}. Set GEMINI_API_KEY (or another provider) in .env.")
+    raise LLMError(f"All LLM providers failed for {task}: " + " | ".join(errors))
+
+
+def parse_json(text: str) -> Any:
+    """JSON from a model answer, tolerating code fences and text around it."""
+    clean = text.strip()
+    if clean.startswith("```"):
+        clean = clean.split("\n", 1)[1] if "\n" in clean else clean[3:]
+        clean = clean.rsplit("```", 1)[0]
+    clean = clean.strip()
+    try:
+        return json.loads(clean)
+    except json.JSONDecodeError:
+        for start, end in (("{", "}"), ("[", "]")):
+            a, b = clean.find(start), clean.rfind(end)
+            if a != -1 and b > a:
+                return json.loads(clean[a : b + 1])
+        raise
+
+
+def generate_json(prompt: str, *, task: str | None = None, **kwargs: Any) -> Any:
+    """A JSON answer (providers' JSON mode where they have one)."""
+    completion = generate(prompt, task=task or infer_task(), json_mode=True, **kwargs)
+    return parse_json(completion.text)
