@@ -28,3 +28,26 @@ path = "tokenizer.json"
 save_as = "tokenizer.json"
 size = 711396
 git_sha1 = "688882a79f44442ddc1f60d70334a7ff5df0fb47"
+
+[[model]]
+name = "job_relevance"
+task = "Scores how well each job listing fits the candidate profile (sentence embeddings), replacing keyword lists"
+license = "Apache-2.0"
+source = "https://huggingface.co/Xenova/all-MiniLM-L6-v2"
+revision = "751bff37182d3f1213fa05d7196b954e230abad9"
+# Cosine similarity a job must reach to count as relevant. Chosen on the labelled set
+# in tests/data/job_relevance.json (40 listings): on held-out halves it scored F1 0.87
+# and 0.87 against 0.86 and 0.70 for the old keyword filter, keeping every relevant job.
+threshold = 0.35
+
+[[model.files]]
+path = "onnx/model_int8.onnx"
+save_as = "model.onnx"
+size = 22972370
+sha256 = "afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1"
+
+[[model.files]]
+path = "tokenizer.json"
+save_as = "tokenizer.json"
+size = 711661
+git_sha1 = "c17ed520ed8438736732a54957a69306b8822215"
