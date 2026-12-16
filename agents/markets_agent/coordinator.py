@@ -75,6 +75,8 @@ class MarketsCoordinator(BaseAgent):
         hold = bool(calendar.get("defensive_hold"))
         hold_reason = calendar.get("hold_reason") if hold else None
         common = {
+            "calendar_ok": calendar.get("calendar_ok", True) and calendar_res.is_success,
+            "calendar_error": calendar.get("calendar_error"),
             "defensive_hold": hold,
             "hold_reason": hold_reason,
             "high_impact_events": calendar.get("high_impact_events", []),

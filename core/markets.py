@@ -180,6 +180,8 @@ async def calendar_shield(pair: str = DEFAULT_PAIR, max_events: int = 5) -> Shie
         return ShieldReport(ok=False, error=res.error_message or "No data returned")
 
     data = res.data
+    if data.get("calendar_ok") is False:
+        return ShieldReport(ok=False, error=data.get("calendar_error") or "the news calendar is unavailable")
     # Upcoming (or released in the last few minutes) high-impact events, soonest first
     upcoming = sorted(
         (ev for ev in data.get("high_impact_events", []) if float(ev.get("minutes_until", 0)) >= -RECENT_MINUTES),
@@ -484,5 +486,5 @@ def summary(setup: dict[str, Any]) -> str:
         lines.append(f"No setup: {setup.get('no_setup_reason') or setup.get('summary_status', '')}")
     if setup.get("defensive_hold"):
         lines.append(f"⚠️ News hold: {setup.get('hold_reason')}")
-    lines.append("_For the full card with Approve and Refresh, use the Markets menu or /check_market._")
+    lines.append("_For the full card with Approve and Refresh, use the Markets menu or_ `/check_market`.")
     return "\n".join(lines)

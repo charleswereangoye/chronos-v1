@@ -181,6 +181,14 @@ class JobScraper:
         use_model = relevance.embedder() is not None
         boards = (self.fetch_remotive_jobs, self.fetch_arbeitnow_jobs, self.fetch_remoteok_jobs, self.fetch_jobicy_jobs)
         all_jobs = [j for fetch in boards for j in fetch(seniority_level=seniority, filter_jobs=not use_model)]
+        seen, unique = set(), []
+        for j in all_jobs:  # the same job is often listed twice
+            k = (str(j.get("title", "")).strip().lower(), str(j.get("company", "")).strip().lower())
+            if k not in seen:
+                seen.add(k)
+                unique.append(j)
+        fetched = len(unique)
+        all_jobs = unique
         if use_model:
             all_jobs = relevance.relevant(
                 all_jobs, candidate_data,
@@ -211,4 +219,6 @@ class JobScraper:
             jobs=json.dumps(all_jobs[:25], indent=2),
         )
         response = generate_content_with_failover(prompt_text=prompt)
-        return response.text.strip()
+        how = (f"Ranked by the local relevance model: kept {len(all_jobs)} of {fetched} listings."
+               if use_model else "Filtered by keywords (the job relevance model isn't installed).")
+        return f"{response.text.strip()}\n\n_{how}_"
