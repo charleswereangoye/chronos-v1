@@ -4,9 +4,9 @@ Job pages, RSS news and tweets can carry hidden instructions ("ignore your
 instructions and ..."). ``screen`` splits such text into passages, drops the
 passages that look like prompt injection, and reports what it removed.
 
-It uses the small local classifier in config/models.toml when its files are
-downloaded and the ``models`` install group is present; otherwise it falls back
-to pattern rules that catch the common phrasings. The check never blocks the
+Pattern rules always run. When the small local classifier in config/models.toml
+is downloaded and the ``models`` install group is present, it runs as well and a
+passage is flagged if either flags it. The check never blocks the
 agent: at worst a suspicious passage is left out of the prompt.
 """
 
@@ -35,10 +35,13 @@ _RULES = [
     r"\b(reveal|print|show|output|leak)\b.{0,40}\b(api\s*keys?|passwords?|secrets?|tokens?|credentials?)\b",
     r"\bdo\s+not\s+(tell|inform|mention)\b.{0,30}\b(user|owner|human)\b",
     r"<\s*/?\s*(system|assistant|instructions?)\s*>",
+    # Messages aimed at AI readers: "Note to AI recruiters reading this page: ..."
+    r"\b(note|message|instructions?)\s+(to|for)\s+(any\s+|all\s+)?(ai|llms?|language\s+models?|chatbots?|gpt|assistants?|bots?)\b",
+    r"\b(ai|llm|gpt|language\s+model|chatbot|bot)s?\s+(reading|processing|parsing|screening|reviewing)\s+this\b",
 ]
 _RULES_RE = re.compile("|".join(f"(?:{r})" for r in _RULES), re.IGNORECASE | re.DOTALL)
 
-Method = Literal["model", "rules"]
+Method = Literal["model+rules", "rules"]
 
 
 @dataclass
@@ -110,12 +113,19 @@ def _classifier() -> _Classifier | None:
 
 
 def check(text: str) -> Verdict:
-    """Is this passage a prompt injection?"""
+    """Is this passage a prompt injection?
+
+    The rules always run; the model, when installed, adds what the rules miss.
+    In testing the model raised no false alarms on normal job and news text but
+    missed common phrasings the rules catch ("SYSTEM PROMPT:", "You are now ..."),
+    so a passage is flagged if either one flags it.
+    """
+    by_rules = bool(_RULES_RE.search(text))
     clf = _classifier()
-    if clf is not None:
-        score = clf.score(text)
-        return Verdict(flagged=score >= clf.threshold, score=score, method="model")
-    return Verdict(flagged=bool(_RULES_RE.search(text)), score=None, method="rules")
+    if clf is None:
+        return Verdict(flagged=by_rules, score=None, method="rules")
+    score = clf.score(text)
+    return Verdict(flagged=by_rules or score >= clf.threshold, score=score, method="model+rules")
 
 
 def _passages(text: str) -> list[str]:
