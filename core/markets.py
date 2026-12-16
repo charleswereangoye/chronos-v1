@@ -462,3 +462,27 @@ async def check_entry(text: str) -> EntryCheck:
         else "Lines up with the strategy and the rules."
     )
     return EntryCheck(ok=True, symbol=symbol, verdict=verdict, points=points, lots=lots)
+
+
+def summary(setup: dict[str, Any]) -> str:
+    """A short plain-text view of a scan, for chat (the bot's card has the full detail and buttons)."""
+    pair = setup.get("pair", "")
+    action = setup.get("trade_action", "")
+    bias = str(setup.get("market_bias", "NEUTRAL")).lower()
+    price = setup.get("current_price")
+    lines = [f"📈 *{pair}*" + (f" at {price}" if price is not None else "") + f": {bias} bias"]
+    levels = setup.get("key_levels") or {}
+    if levels.get("entry_1_aggressive_fvg") is not None:
+        risk = setup.get("risk_evaluation") or {}
+        entries = f"{levels['entry_1_aggressive_fvg']}" + (f" / {levels['entry_2_extreme_ob']}" if levels.get("entry_2_extreme_ob") is not None else "")
+        lines += [
+            f"Setup ({action.replace('_', ' ').lower()}): entries {entries}, stop {levels.get('stop_loss')}, "
+            f"targets {levels.get('target_1')} / {levels.get('target_2')}, 1:{risk.get('risk_reward_ratio', '?')} on target 2.",
+            str(setup.get("thesis", "")),
+        ]
+    else:
+        lines.append(f"No setup: {setup.get('no_setup_reason') or setup.get('summary_status', '')}")
+    if setup.get("defensive_hold"):
+        lines.append(f"⚠️ News hold: {setup.get('hold_reason')}")
+    lines.append("_For the full card with Approve and Refresh, use the Markets menu or /check_market._")
+    return "\n".join(lines)

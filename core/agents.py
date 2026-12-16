@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from agents.markets_agent.calendar_monitor import CalendarMonitor
     from agents.markets_agent.coordinator import MarketsCoordinator
     from agents.general_chat.chat_agent import ChatAgent
+    from agents.job_seeking.job_scraper import JobScraper
     from agents.social_agent.social_coordinator import SocialAgentCoordinator
     from shared.memory import MemoryManager
 
@@ -51,3 +52,10 @@ def memory() -> MemoryManager:
     from shared.memory import MemoryManager
 
     return MemoryManager()
+
+
+@cache
+def jobs() -> JobScraper:
+    from agents.job_seeking.job_scraper import JobScraper
+
+    return JobScraper()
