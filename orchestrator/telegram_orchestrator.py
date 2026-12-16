@@ -22,7 +22,7 @@ from telegram.ext import (
 # Ensure the root chronos directory is in the path
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from shared.config import TELEGRAM_BOT_TOKEN, OWNER_TELEGRAM_ID
+from shared.config import DRY_RUN, OWNER_TELEGRAM_ID, TELEGRAM_BOT_TOKEN
 from core import agents
 from core import forex as forex_core
 from core import registry
@@ -1130,6 +1130,29 @@ async def drafts_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     return REVIEW_POST
 
 
+def reply_card(draft) -> tuple[str, InlineKeyboardMarkup]:
+    """Telegram card for a drafted reply to a mention on X."""
+    p = draft.payload
+    text = (
+        f"💬 *Reply to @{p.get('author', 'user')} on X*\n\n"
+        f"*They wrote:*\n{p.get('tweet_text', '')}\n\n"
+        f"*Draft reply:*\n{p.get('reply_text', '')}\n\n"
+        "_Nothing is sent until you tap Send. This draft expires in 24 hours._"
+    )
+    keyboard = InlineKeyboardMarkup([[
+        InlineKeyboardButton("✅ Send reply", callback_data=f"xreply_send_{draft.id}"),
+        InlineKeyboardButton("❌ Discard", callback_data=f"xreply_discard_{draft.id}"),
+    ]])
+    return text, keyboard
+
+
+async def _send_reply_card(message, reply_id: str) -> None:
+    draft = social_core.open_reply(reply_id)
+    if draft:
+        text, keyboard = reply_card(draft)
+        await safe_reply(message, text, reply_markup=keyboard)
+
+
 def _network_lines(networks: dict) -> str:
     """One status line per destination, e.g. "X ✅ · Facebook ✅ · Instagram ❌ FAILED"."""
     names = {"x": "X", "facebook": "Facebook", "instagram": "Instagram"}
@@ -1203,6 +1226,8 @@ async def review_post_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
                             write_timeout=180,
                             connect_timeout=180,
                         )
+            for reply_id in result.get("reply_drafts", []):
+                await _send_reply_card(update.message, reply_id)
         except Exception as e:
             await update.message.reply_text(f"❌ Error: {e}")
 
@@ -1821,7 +1846,27 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
     await query.answer()
     data = query.data
     
-    if data.startswith("forex_approve_"):
+    if data.startswith("xreply_send_"):
+        reply_id = data.replace("xreply_send_", "")
+        draft = social_core.open_reply(reply_id)
+        if not draft:
+            await safe_edit_message_text(query, "⚠️ This reply has expired or was already handled.")
+            return
+        if DRY_RUN:
+            await safe_edit_message_text(query, "🧪 DRY_RUN is on, so the reply was not sent. It stays in your drafts.")
+            return
+        sent = await agents.social().publisher.reply_on_x(draft.payload["reply_text"], draft.payload["tweet_id"])
+        social_core.record_reply(reply_id, sent)
+        author = draft.payload.get("author", "user")
+        await safe_edit_message_text(
+            query, f"✅ Replied to @{author} on X." if sent else f"❌ Couldn't send the reply to @{author}. Check the logs."
+        )
+
+    elif data.startswith("xreply_discard_"):
+        social_core.discard_reply(data.replace("xreply_discard_", ""))
+        await safe_edit_message_text(query, "🗑️ Reply discarded.")
+
+    elif data.startswith("forex_approve_"):
         setup_id = data.replace("forex_approve_", "")
         setup_data = forex_core.approve_idea(setup_id)
         if not setup_data:

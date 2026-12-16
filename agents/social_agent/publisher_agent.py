@@ -147,6 +147,22 @@ class PublisherAgent:
             
         return str(output_image_path)
 
+    async def reply_on_x(self, text: str, reply_to: str) -> bool:
+        """Reply to a tweet. Only called after the owner approves the reply draft."""
+        logger.info(f"Replying on X to tweet {reply_to}...")
+        twikit_client = Client('en-US', timeout=60.0)
+        try:
+            with open(STATE_FILE_PATH, "r", encoding="utf-8") as f:
+                cookie_data = json.load(f)
+            cookies_list = cookie_data.get("cookies", cookie_data) if isinstance(cookie_data, dict) else cookie_data
+            twikit_client.set_cookies({c['name']: c['value'] for c in cookies_list})
+            await twikit_client.create_tweet(text=text, reply_to=reply_to)
+            logger.info("Reply posted to X.")
+            return True
+        except Exception as e:
+            logger.error(f"Failed to reply on X: {e}")
+            return False
+
     async def post_to_x_stealth(self, quote_text: str, image_path: str = None) -> bool:
         logger.info("Preparing to post to X...")
         twikit_client = Client('en-US', timeout=180.0)

@@ -133,6 +133,16 @@ def list_open(agent: str | None = None, kind: str | None = None) -> list[Draft]:
     return open_drafts
 
 
+def list_by_kind(agent: str, kind: str, limit: int = 500) -> list[Draft]:
+    """Recent drafts of one kind, any status, newest first."""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM drafts WHERE agent = ? AND kind = ? ORDER BY created_at DESC, rowid DESC LIMIT ?",
+            (agent, kind, limit),
+        ).fetchall()
+    return [d for d in (_row(r) for r in rows) if d is not None]
+
+
 def latest_with_failures(agent: str) -> Draft | None:
     """Most recent draft that was published to some destinations but not all."""
     with connect() as conn:
