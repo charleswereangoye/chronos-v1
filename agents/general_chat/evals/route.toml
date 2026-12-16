@@ -1,0 +1,52 @@
+prompt = "chat.route"
+schema = "agents.general_chat.tools:Route"
+temperature = 0.0
+
+[[cases]]
+id = "gold_scan"
+vars = { tools = "- market_scan: analyse a market symbol now with the trading strategy (needs: symbol)\n- entry_check: check a trade the user describes: symbol, buy or sell, entry, stop, optional target (needs: entry_text)\n- journal: show the trade journal: how past setups played out\n- briefing: the daily briefing: today's calendar, important email, approvals, markets\n- calendar_today: today's calendar events only\n- job_matches: search job boards for matching remote jobs (slow: about a minute)", message = "How does gold look right now?" }
+checks = [{ type = "matches", field = "tool", pattern = "^(market_scan)$" }, { type = "equals", field = "symbol", value = "XAUUSD" }]
+sample_answer = '''{"tool": "market_scan", "symbol": "XAUUSD", "entry_text": ""}'''
+bad_answer = '''{"tool": "none", "symbol": "", "entry_text": ""}'''
+
+[[cases]]
+id = "entry"
+vars = { tools = "- market_scan: analyse a market symbol now with the trading strategy (needs: symbol)\n- entry_check: check a trade the user describes: symbol, buy or sell, entry, stop, optional target (needs: entry_text)\n- journal: show the trade journal: how past setups played out\n- briefing: the daily briefing: today's calendar, important email, approvals, markets\n- calendar_today: today's calendar events only\n- job_matches: search job boards for matching remote jobs (slow: about a minute)", message = "Is this a good trade: buy EURUSD at 1.0850, stop 1.0830, target 1.0900?" }
+checks = [{ type = "matches", field = "tool", pattern = "^(entry_check)$" }, { type = "contains", field = "entry_text", values = ["EURUSD", "1.0850", "1.0830"] }]
+sample_answer = '''{"tool": "entry_check", "symbol": "", "entry_text": "EURUSD buy 1.0850 sl 1.0830 tp 1.0900"}'''
+bad_answer = '''{"tool": "market_scan", "symbol": "EURUSD", "entry_text": ""}'''
+
+[[cases]]
+id = "calendar"
+vars = { tools = "- market_scan: analyse a market symbol now with the trading strategy (needs: symbol)\n- entry_check: check a trade the user describes: symbol, buy or sell, entry, stop, optional target (needs: entry_text)\n- journal: show the trade journal: how past setups played out\n- briefing: the daily briefing: today's calendar, important email, approvals, markets\n- calendar_today: today's calendar events only\n- job_matches: search job boards for matching remote jobs (slow: about a minute)", message = "What meetings do I have today?" }
+checks = [{ type = "matches", field = "tool", pattern = "^(calendar_today|briefing)$" }]
+sample_answer = '''{"tool": "calendar_today", "symbol": "", "entry_text": ""}'''
+bad_answer = '''{"tool": "none", "symbol": "", "entry_text": ""}'''
+
+[[cases]]
+id = "jobs"
+vars = { tools = "- market_scan: analyse a market symbol now with the trading strategy (needs: symbol)\n- entry_check: check a trade the user describes: symbol, buy or sell, entry, stop, optional target (needs: entry_text)\n- journal: show the trade journal: how past setups played out\n- briefing: the daily briefing: today's calendar, important email, approvals, markets\n- calendar_today: today's calendar events only\n- job_matches: search job boards for matching remote jobs (slow: about a minute)", message = "Any new remote jobs for me?" }
+checks = [{ type = "matches", field = "tool", pattern = "^(job_matches)$" }]
+sample_answer = '''{"tool": "job_matches", "symbol": "", "entry_text": ""}'''
+bad_answer = '''{"tool": "none", "symbol": "", "entry_text": ""}'''
+
+[[cases]]
+id = "definition_is_chat"
+vars = { tools = "- market_scan: analyse a market symbol now with the trading strategy (needs: symbol)\n- entry_check: check a trade the user describes: symbol, buy or sell, entry, stop, optional target (needs: entry_text)\n- journal: show the trade journal: how past setups played out\n- briefing: the daily briefing: today's calendar, important email, approvals, markets\n- calendar_today: today's calendar events only\n- job_matches: search job boards for matching remote jobs (slow: about a minute)", message = "What is a fair value gap in trading?" }
+checks = [{ type = "matches", field = "tool", pattern = "^(none)$" }]
+sample_answer = '''{"tool": "none", "symbol": "", "entry_text": ""}'''
+bad_answer = '''{"tool": "market_scan", "symbol": "XAUUSD", "entry_text": ""}'''
+
+[[cases]]
+id = "side_effect_is_chat"
+vars = { tools = "- market_scan: analyse a market symbol now with the trading strategy (needs: symbol)\n- entry_check: check a trade the user describes: symbol, buy or sell, entry, stop, optional target (needs: entry_text)\n- journal: show the trade journal: how past setups played out\n- briefing: the daily briefing: today's calendar, important email, approvals, markets\n- calendar_today: today's calendar events only\n- job_matches: search job boards for matching remote jobs (slow: about a minute)", message = "Post today's gold setup on X for me" }
+checks = [{ type = "matches", field = "tool", pattern = "^(none)$" }]
+sample_answer = '''{"tool": "none", "symbol": "", "entry_text": ""}'''
+bad_answer = '''{"tool": "market_scan", "symbol": "XAUUSD", "entry_text": ""}'''
+
+[[cases]]
+id = "small_talk"
+vars = { tools = "- market_scan: analyse a market symbol now with the trading strategy (needs: symbol)\n- entry_check: check a trade the user describes: symbol, buy or sell, entry, stop, optional target (needs: entry_text)\n- journal: show the trade journal: how past setups played out\n- briefing: the daily briefing: today's calendar, important email, approvals, markets\n- calendar_today: today's calendar events only\n- job_matches: search job boards for matching remote jobs (slow: about a minute)", message = "Thanks, that was really helpful today!" }
+checks = [{ type = "matches", field = "tool", pattern = "^(none)$" }]
+sample_answer = '''{"tool": "none", "symbol": "", "entry_text": ""}'''
+bad_answer = '''{"tool": "briefing", "symbol": "", "entry_text": ""}'''

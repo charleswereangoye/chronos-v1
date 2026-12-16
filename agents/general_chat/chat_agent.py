@@ -77,7 +77,23 @@ class ChatAgent:
         media_path: Optional[str] = None,
         persona: str = "Standard"
     ) -> str:
-        """Processes a chat request in a worker thread so the bot stays responsive."""
+        """Answer a message. If it asks for one of the read-only actions (agents/general_chat/tools.py),
+        run it and reply with its own output; otherwise chat. Blocking work runs in a worker thread."""
+        from agents.general_chat import tools
+
+        if message and not media_path and tools.maybe_action(message):
+            choice = await asyncio.to_thread(tools.route, message)
+            if choice.tool != "none":
+                try:
+                    reply, note = await tools.run(choice)
+                except Exception as e:  # an action failing shouldn't end the conversation
+                    logger.error(f"Chat action {choice.tool} failed: {e}")
+                    reply, note = f"❌ That action failed: {e}", f"[tried {choice.tool}: failed]"
+                if reply:
+                    uid = str(user_id)
+                    self._add_to_history(uid, "user", message)
+                    self._add_to_history(uid, "assistant", note)  # a short note, not the output itself
+                    return reply
         return await asyncio.to_thread(self._chat_sync, user_id, message, media_path, persona)
 
     def _chat_sync(

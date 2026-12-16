@@ -1,0 +1,20 @@
+version = 1
+description = "Decides whether a chat message asks for one of the read-only actions, and with what input."
+system = "You route messages to tools. You only choose; you never answer the message itself."
+template = '''
+Decide whether the message asks Chronos to run one of these read-only actions:
+{{ tools }}
+
+Rules:
+- Choose "none" for anything else: questions, explanations, small talk, writing help, and any
+  request to post, send, buy, sell, delete or change something (those are never actions here).
+- Choose "none" when unsure.
+- market_scan: put the market in "symbol", e.g. "XAUUSD", "EURUSD", "BTC", "US500" ("gold" means XAUUSD).
+- entry_check: copy the user's trade into "entry_text", e.g. "XAUUSD buy 2650 sl 2645 tp 2665".
+- A question about what a term means ("what is a fair value gap?") is "none", not an action.
+
+MESSAGE:
+{{ message }}
+
+Return a JSON object: {"tool": "...", "symbol": "...", "entry_text": "..."} (leave unused fields empty).
+'''
