@@ -1,6 +1,7 @@
 import random
 from shared.logger import get_logger
 from shared.llm import generate_json_with_failover
+from agents.social_agent.schemas import SocialPost
 
 logger = get_logger("SeriousAgent")
 
@@ -65,7 +66,8 @@ Output ONLY a JSON object with these 3 keys:
             return generate_json_with_failover(
                 prompt_text=prompt,
                 max_attempts=3,
-                default_fallback=fallback
+                default_fallback=fallback,
+                schema=SocialPost,
             )
         except Exception as e:
             logger.error(f"Serious quote generation failed: {e}")

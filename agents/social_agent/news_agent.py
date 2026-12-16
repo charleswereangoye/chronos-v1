@@ -1,5 +1,6 @@
 from shared.logger import get_logger
 from shared.llm import generate_json_with_failover
+from agents.social_agent.schemas import NewsPost
 
 logger = get_logger("NewsAgent")
 
@@ -44,7 +45,8 @@ class NewsAgent:
             content = generate_json_with_failover(
                 prompt_text=prompt,
                 max_attempts=3,
-                default_fallback=fallback
+                default_fallback=fallback,
+                schema=NewsPost,
             )
             if "x_post_text" not in content and "news_content" in content:
                 content["x_post_text"] = f"{content['news_content']} #news #markets"

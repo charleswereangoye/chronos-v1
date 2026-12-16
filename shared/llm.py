@@ -7,6 +7,8 @@ configured in config/llm.toml. New code should call core.llm directly.
 import logging
 from typing import Any, Dict, Optional
 
+from pydantic import BaseModel
+
 from core import llm
 from core.llm import parse_json as extract_clean_json  # noqa: F401  (kept for older imports)
 
@@ -36,14 +38,17 @@ def generate_json_with_failover(
     temperature: Optional[float] = None,
     max_attempts: int = 3,
     default_fallback: Optional[Dict[str, Any]] = None,
+    schema: Optional[type[BaseModel]] = None,
 ) -> Any:
-    """A JSON answer. With ``default_fallback``, that value is returned if every attempt fails."""
+    """A JSON answer. With ``schema`` (a Pydantic model) the answer must match it; a mismatch counts
+    as an invalid answer and is asked again. With ``default_fallback``, that value is returned if
+    every attempt fails."""
     task = llm.infer_task()
     last_error: Exception | None = None
     for attempt in range(1, max(1, max_attempts) + 1):
         try:
             return llm.generate_json(
-                prompt_text, task=task, system=system_instruction, temperature=temperature, attempts=3
+                prompt_text, task=task, system=system_instruction, temperature=temperature, schema=schema, attempts=3
             )
         except ValueError as e:  # the answer wasn't valid JSON: ask again
             last_error = e

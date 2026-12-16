@@ -10,6 +10,7 @@ Each provider returns a Completion or raises ProviderError.
 
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import dataclass
 
@@ -39,6 +40,13 @@ class Request:
     system: str | None = None
     temperature: float | None = None
     json_mode: bool = False
+    schema: dict | None = None  # JSON Schema the answer must follow (implies json_mode)
+
+    def prompt_with_schema(self) -> str:
+        """For providers without native schema support: state the schema in the prompt."""
+        if not self.schema:
+            return self.prompt
+        return f"{self.prompt}\n\nReturn a single JSON object that follows this JSON Schema:\n{json.dumps(self.schema)}"
 
 
 class Provider:
@@ -84,8 +92,10 @@ class GeminiProvider(Provider):
                     config.system_instruction = req.system
                 if req.temperature is not None:
                     config.temperature = req.temperature
-                if req.json_mode:
+                if req.json_mode or req.schema:
                     config.response_mime_type = "application/json"
+                if req.schema:
+                    config.response_json_schema = req.schema
                 # Keep a reference: the SDK closes its connection when the client is garbage collected
                 client = genai.Client(api_key=key)
                 response = client.models.generate_content(model=model, contents=req.prompt, config=config)
@@ -112,12 +122,12 @@ class OpenAICompatibleProvider(Provider):
 
     def complete(self, req: Request) -> Completion:
         messages = ([{"role": "system", "content": req.system}] if req.system else []) + [
-            {"role": "user", "content": req.prompt}
+            {"role": "user", "content": req.prompt_with_schema()}
         ]
         body: dict = {"model": self.config.model, "messages": messages}
         if req.temperature is not None:
             body["temperature"] = req.temperature
-        if req.json_mode:
+        if req.json_mode or req.schema:
             body["response_format"] = {"type": "json_object"}
         headers = {"Content-Type": "application/json"}
         if self._key():
@@ -147,8 +157,8 @@ class AnthropicProvider(Provider):
         return bool(self._key() and self.config.model)
 
     def complete(self, req: Request) -> Completion:
-        prompt = req.prompt
-        if req.json_mode:
+        prompt = req.prompt_with_schema()
+        if req.json_mode or req.schema:
             prompt += "\n\nRespond with a single JSON object and nothing else."
         body: dict = {"model": self.config.model, "max_tokens": 4096, "messages": [{"role": "user", "content": prompt}]}
         if req.system:

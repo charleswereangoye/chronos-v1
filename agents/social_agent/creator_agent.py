@@ -1,7 +1,8 @@
 import datetime
 from shared.logger import get_logger
 from shared.memory import MemoryManager
-from shared.llm import generate_content_with_failover, extract_clean_json
+from shared.llm import generate_json_with_failover
+from agents.social_agent.schemas import SocialPost
 
 logger = get_logger("CreatorAgent")
 
@@ -62,8 +63,7 @@ Generate a JSON object with these 3 keys:
         
         for attempt in range(1, 6):
             try:
-                response = generate_content_with_failover(prompt)
-                content = extract_clean_json(response.text)
+                content = generate_json_with_failover(prompt_text=prompt, max_attempts=1, schema=SocialPost)
                 image_quote = content.get("image_quote", "").strip()
                 
                 if not image_quote:

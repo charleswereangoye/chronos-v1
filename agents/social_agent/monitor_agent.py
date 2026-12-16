@@ -2,6 +2,7 @@ import feedparser
 from shared.logger import get_logger
 from core.safety import screen
 from shared.llm import generate_json_with_failover
+from agents.social_agent.schemas import BreakingNews
 
 logger = get_logger("MonitorAgent")
 
@@ -58,7 +59,8 @@ class MonitorAgent:
             result = generate_json_with_failover(
                 prompt_text=prompt,
                 max_attempts=2,
-                default_fallback={"is_breaking": False, "event_summary": ""}
+                default_fallback={"is_breaking": False, "event_summary": ""},
+                schema=BreakingNews,
             )
             if result.get("is_breaking"):
                 logger.warning(f"BREAKING NEWS DETECTED: {result.get('event_summary')}")

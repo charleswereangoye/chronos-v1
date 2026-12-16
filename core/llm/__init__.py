@@ -23,6 +23,8 @@ import time
 from datetime import UTC, datetime
 from typing import Any
 
+from pydantic import BaseModel, ValidationError
+
 from core.db import connect, now
 from core.llm import config as llm_config
 from core.llm.providers import Completion, ProviderError, Request, build
@@ -100,6 +102,7 @@ def generate(
     system: str | None = None,
     temperature: float | None = None,
     json_mode: bool = False,
+    schema: dict | None = None,
     attempts: int = 3,
 ) -> Completion:
     """Text from the first provider that answers. Raises LLMError if none does."""
@@ -111,7 +114,7 @@ def generate(
     if limit and usage_today(agent).get(agent, 0) >= limit:
         raise BudgetExceeded(f"{agent} reached its daily limit of {limit} LLM calls (config/llm.toml [budget])")
 
-    req = Request(prompt=prompt, system=system, temperature=temperature, json_mode=json_mode)
+    req = Request(prompt=prompt, system=system, temperature=temperature, json_mode=json_mode, schema=schema)
     errors: list[str] = []
     tried = False
     for name in cfg.order_for(task):
@@ -156,7 +159,33 @@ def parse_json(text: str) -> Any:
         raise
 
 
-def generate_json(prompt: str, *, task: str | None = None, **kwargs: Any) -> Any:
-    """A JSON answer (providers' JSON mode where they have one)."""
-    completion = generate(prompt, task=task or infer_task(), json_mode=True, **kwargs)
-    return parse_json(completion.text)
+def json_schema(model: type[BaseModel]) -> dict:
+    """A self-contained JSON Schema for a Pydantic model (nested models inlined, no $refs)."""
+    schema = model.model_json_schema(by_alias=True)
+    defs = schema.pop("$defs", {})
+
+    def inline(node: Any) -> Any:
+        if isinstance(node, dict):
+            if "$ref" in node:
+                return inline(defs[node["$ref"].rsplit("/", 1)[-1]])
+            return {k: inline(v) for k, v in node.items()}
+        if isinstance(node, list):
+            return [inline(v) for v in node]
+        return node
+
+    return inline(schema)
+
+
+def generate_json(prompt: str, *, task: str | None = None, schema: type[BaseModel] | None = None, **kwargs: Any) -> Any:
+    """A JSON answer. With ``schema`` (a Pydantic model) the model is told the exact shape, and the
+    answer is validated: the result is a dict in that shape, and a mismatch raises ValueError."""
+    completion = generate(
+        prompt, task=task or infer_task(), json_mode=True, schema=json_schema(schema) if schema else None, **kwargs
+    )
+    data = parse_json(completion.text)
+    if schema is None:
+        return data
+    try:
+        return schema.model_validate(data).model_dump(by_alias=True)
+    except ValidationError as e:
+        raise ValueError(f"Answer doesn't match {schema.__name__}: {e.error_count()} problem(s): {e.errors()[0]['msg']}") from e

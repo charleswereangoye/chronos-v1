@@ -9,6 +9,7 @@ from agents.job_seeking.linkedin_scraper import LinkedinScraper
 from agents.job_seeking.resume_parser import ResumeParser
 from core.profile import load_profile
 from shared.llm import generate_json_with_failover
+from agents.job_seeking.schemas import CandidateProfile
 
 logger = logging.getLogger("ProfileSynthesizer")
 
@@ -121,7 +122,8 @@ LIVE CANDIDATE DATA:
             profile = generate_json_with_failover(
                 prompt_text=prompt,
                 max_attempts=3,
-                default_fallback=fallback_profile
+                default_fallback=fallback_profile,
+                schema=CandidateProfile,
             )
             profile = self._ensure_contact_fields(profile)
             self._save_cached_profile(profile)
@@ -159,7 +161,8 @@ CRITICAL INSTRUCTIONS:
             tailored_profile = generate_json_with_failover(
                 prompt_text=tailor_prompt,
                 max_attempts=2,
-                default_fallback=base_profile
+                default_fallback=base_profile,
+                schema=CandidateProfile,
             )
             # Guarantee identity & contact info is always fully preserved
             return self._ensure_contact_fields(tailored_profile)

@@ -2,6 +2,7 @@ import random
 from shared.logger import get_logger
 from shared.memory import MemoryManager
 from shared.llm import generate_json_with_failover
+from agents.social_agent.schemas import Strategy
 
 logger = get_logger("StrategistAgent")
 
@@ -76,7 +77,8 @@ Output ONLY valid JSON.
             strategy = generate_json_with_failover(
                 prompt_text=prompt,
                 max_attempts=2,
-                default_fallback=fallback
+                default_fallback=fallback,
+                schema=Strategy,
             )
         except Exception as e:
             logger.error(f"Failed to generate meme strategy: {e}")

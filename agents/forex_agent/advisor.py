@@ -3,6 +3,7 @@ from typing import Any
 
 from shared.base_agent import AgentResult, AgentStatus, BaseAgent
 from shared.llm import generate_json_with_failover
+from agents.forex_agent.schemas import ForexBriefing
 
 logger = logging.getLogger("ForexAdvisor")
 
@@ -205,6 +206,7 @@ JSON Output Format:
                 temperature=0.2,
                 max_attempts=2,
                 default_fallback=default_fallback,
+                schema=ForexBriefing,
             )
 
             # Sanity validation on briefing keys
