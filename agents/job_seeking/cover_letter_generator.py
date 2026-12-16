@@ -14,7 +14,7 @@ COVER_LETTER_HTML_TEMPLATE = """
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>Cover Letter - {{ candidate.name | default('Charles Were Angoye') }}</title>
+    <title>Cover Letter - {{ candidate.name }}</title>
     <style>
         @page { size: A4; margin: 22mm 22mm; }
         body {
@@ -61,10 +61,10 @@ COVER_LETTER_HTML_TEMPLATE = """
 </head>
 <body>
     <div class="header">
-        <h1>{{ candidate.name | default('Charles Were Angoye') }}</h1>
+        <h1>{{ candidate.name }}</h1>
         <div class="contact">
-            {{ candidate.location | default('Kigali, Rwanda / Nairobi, Kenya (GMT+2 / EAT)') }} &bull; {{ candidate.phone | default('KE: [phone removed] | RW: [phone removed]') }}<br>
-            {{ candidate.email | default('charleswereangoye@gmail.com') }} &bull; <a href="https://{{ candidate.portfolio | default('charleswereangoye.dev') }}" target="_blank">{{ candidate.portfolio | default('charleswereangoye.dev') }}</a> &bull; <a href="https://{{ candidate.github | default('github.com/charleswereangoye') }}" target="_blank">{{ candidate.github | default('github.com/charleswereangoye') }}</a>
+            {{ candidate.location }} &bull; {{ candidate.phone }}<br>
+            {{ candidate.email }} &bull; <a href="https://{{ candidate.portfolio }}" target="_blank">{{ candidate.portfolio }}</a> &bull; <a href="https://{{ candidate.github }}" target="_blank">{{ candidate.github }}</a>
         </div>
     </div>
     <div class="content">
@@ -178,10 +178,16 @@ Scraped Text:
         candidate_data = await self.synthesizer.synthesize(job_description=job_description)
         
         company = candidate_data.get("target_company") or "Hiring Team"
-        portfolio_url = candidate_data.get("portfolio", "charleswereangoye.dev")
+        portfolio_url = candidate_data.get("portfolio", "")
+        name = candidate_data.get("name") or "the candidate"
+        title = candidate_data.get("title") or "Software Engineer"
+        experience = "; ".join(
+            f"{e.get('role')} at {e.get('company')}" for e in candidate_data.get("experience", []) if e.get("company")
+        ) or "the experience in the candidate data"
+        projects = ", ".join(p.get("name", "") for p in candidate_data.get("projects", []) if p.get("name")) or "their projects"
 
         prompt = f"""
-You are Charles Were Angoye, a passionate, pragmatic Full-Stack & Backend Software Engineer writing a cover letter to {company}.
+You are {name}, a passionate, pragmatic {title} writing a cover letter to {company}.
 Write an authentic, highly natural human cover letter that reads like it was written by a real, thoughtful software engineer communicating directly with an engineering manager.
 
 CRITICAL INSTRUCTIONS FOR NATURAL HUMAN WRITING:
@@ -191,15 +197,15 @@ CRITICAL INSTRUCTIONS FOR NATURAL HUMAN WRITING:
 2. SHOW AUTHENTIC CONNECTION & PRACTICAL EXPERIENCE:
    - State the target position naturally in the opening.
    - Explain why the company's product or engineering mission genuinely interests you.
-   - Highlight your practical experience: leading backend workflows at Infinity Innovations, designing robust REST APIs in Python/Node.js, building data architectures in PostgreSQL, and containerizing services with Docker.
-   - Mention your real projects (like Trajour, InternLink, or Chronos Multi-Agent OS) and invite them to explore your live projects and code on your portfolio website ({portfolio_url}).
+   - Highlight your practical experience from the candidate data ({experience}), citing only what it contains.
+   - Mention your real projects ({projects}) and invite them to explore your live projects and code on your portfolio website ({portfolio_url}).
 3. NO AI CLICHES OR ROBOTIC PHRASES:
    - Avoid generic phrases like 'I am writing with great enthusiasm', 'I am thrilled to apply', 'delve into', 'testament', or 'in today\\'s fast-paced world'.
    - Avoid overly academic jargon or corporate memo speak. Speak peer-to-peer.
 4. FORMAT:
    - Address to 'Dear {company} Team,' or 'Dear Hiring Team,'.
    - 3 to 4 well-structured paragraphs.
-   - Close with 'Best regards,' followed by '{candidate_data.get("name", "Charles Were Angoye")}'.
+   - Close with 'Best regards,' followed by '{name}'.
 5. ABSOLUTELY NO em-dashes (—).
 
 --- CANDIDATE DATA ---
