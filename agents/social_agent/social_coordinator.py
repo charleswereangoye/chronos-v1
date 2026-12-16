@@ -179,89 +179,41 @@ class SocialAgentCoordinator:
         print(f"\033[1;95m[ASSET LOCATION]:\033[0m\n{image_path or video_path}")
         print("="*80 + "\n")
         
-        x_success = True
-        meta_success = True
+        # Each destination is reported on its own, so a retry only re-sends where it failed
+        networks = {"x": True, "facebook": True, "instagram": True}
         if self.dry_run:
             logger.info("DRY_RUN IS ON: Output validated. Network posting bypassed.")
         elif draft['type'] == 'video':
             logger.info("DRY_RUN IS OFF: Executing network posts for video...")
             if video_path:
-                x_success = await self.publisher.post_video_to_x(x_post_text, video_path)
-                meta_success = await asyncio.to_thread(self.publisher.post_reel_to_meta, caption, video_path)
+                networks["x"] = await self.publisher.post_video_to_x(x_post_text, video_path)
+                networks.update(await asyncio.to_thread(self.publisher.post_reel_to_meta, caption, video_path))
                 logger.info(f"Video generated at {video_path}. Please post to TikTok manually to avoid anti-bot logouts.")
                 self.memory.save_video_post(quote, caption, draft.get('emotion', 'general'), os.path.basename(video_path))
             else:
                 logger.error("Skipping video network posts because video_path is empty (rendering failed).")
-                x_success = False
-                meta_success = False
+                networks = {"x": False, "facebook": False, "instagram": False}
         else:
             logger.info("DRY_RUN IS OFF: Executing network posts for static graphic...")
-            x_success = await self.publisher.post_to_x_stealth(x_post_text, image_path=image_path if draft['type'] == 'news' else None)
-            
+            networks["x"] = await self.publisher.post_to_x_stealth(x_post_text, image_path=image_path if draft['type'] == 'news' else None)
+
             if image_path:
-                meta_success = await asyncio.to_thread(self.publisher.post_to_meta, caption=caption, image_path=image_path)
+                networks.update(await asyncio.to_thread(self.publisher.post_to_meta, caption=caption, image_path=image_path))
             else:
-                meta_success = False
-            
+                networks["facebook"] = networks["instagram"] = False
+
             if draft['type'] == 'persona':
                 await self.community.reply_to_mentions(draft['persona_profile'])
                 self.memory.save_post(quote, caption, draft['persona_profile'].get("emotional_filter", "None"))
-                
+
+        networks = {k: bool(v) for k, v in networks.items()}
         logger.info(f"{draft['type'].capitalize()} Pipeline Complete.")
         return {
             "image_path": image_path or video_path,
             "x_post_text": x_post_text,
             "meta_caption": caption,
-            "x_success": x_success,
-            "meta_success": meta_success
+            "networks": networks,
+            # Kept for older callers: Meta counts as done only when both succeeded
+            "x_success": networks["x"],
+            "meta_success": networks["facebook"] and networks["instagram"],
         }
-
-    async def run_manual(self):
-        logger.info("Starting Manual Post Pipeline...")
-        print("\n--- Manual Custom Post ---")
-        print("1. Text Quote Only (renders standard quote image)")
-        print("2. Photo + Caption (posts photo to X and Meta, uses image template for Meta)")
-        post_type = input("Choose option (1-2): ").strip()
-        
-        if post_type == "1":
-            quote = input("\nEnter the wording for the quote (this goes on the image and X): ").strip()
-            if not quote:
-                print("Quote cannot be empty. Aborting.")
-                return
-                
-            caption = input("Enter the caption (for Instagram and Facebook): ").strip()
-            
-            image_path = await self.publisher.render_tweet_image(quote, filename="manual_quote.png")
-            
-            if self.dry_run:
-                logger.info("DRY_RUN IS ON: Output validated. Network posting bypassed.")
-            else:
-                logger.info("DRY_RUN IS OFF: Executing network posts...")
-                await self.publisher.post_to_x_stealth(quote)
-                await asyncio.to_thread(self.publisher.post_to_meta, caption=caption, image_path=image_path)
-                
-        elif post_type == "2":
-            quote = input("\nEnter the text/caption for this post (goes on X and Meta): ").strip()
-            photo_path = input("Enter the absolute file path to the photo (e.g. /home/user/chart.png): ").strip()
-            
-            if not os.path.exists(photo_path):
-                print(f"Error: Could not find file at {photo_path}. Aborting.")
-                return
-            
-            rendered_image_path = await self.publisher.render_tweet_with_custom_photo(
-                quote_text=quote, 
-                custom_photo_path=photo_path,
-                filename="manual_photo_quote.png"
-            )
-            
-            if self.dry_run:
-                logger.info("DRY_RUN IS ON: Output validated. Network posting bypassed.")
-            else:
-                logger.info("DRY_RUN IS OFF: Executing network posts...")
-                await self.publisher.post_to_x_stealth(quote, image_path=photo_path)
-                await asyncio.to_thread(self.publisher.post_to_meta, caption=quote, image_path=rendered_image_path)
-        else:
-            print("Invalid choice. Aborting manual post.")
-            return
-            
-        logger.info("Manual Post Pipeline Complete.")
