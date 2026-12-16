@@ -7,12 +7,16 @@ The draft's ID is kept inside the working copy under ``DRAFT_ID``.
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any
 
 from core import drafts
 
 AGENT = "social"
 DRAFT_ID = "_draft_id"
+REPLY_KIND = "x_reply"
+# A drafted reply is only worth sending while the conversation is fresh
+REPLY_TTL = timedelta(hours=24)
 
 
 def _payload(draft: dict[str, Any]) -> dict[str, Any]:
@@ -98,9 +102,43 @@ def record_retry(draft_id: str, networks: dict[str, bool]) -> None:
 
 
 def pending() -> list[drafts.Draft]:
-    return drafts.list_open(agent=AGENT)
+    """Posts waiting for review (reply drafts have their own buttons and are left out)."""
+    return [d for d in drafts.list_open(agent=AGENT) if d.kind != REPLY_KIND]
 
 
 def resume(draft: drafts.Draft) -> dict[str, Any]:
     """Turn a stored draft back into the working copy the review flow uses."""
     return {**draft.payload, DRAFT_ID: draft.id}
+
+
+# --- replies to mentions on X ----------------------------------------------------
+
+def handled_reply_tweet_ids() -> set[str]:
+    """Tweets that already have a reply draft (pending, sent or discarded): never draft twice."""
+    return {str(d.payload.get("tweet_id")) for d in drafts.list_by_kind(AGENT, REPLY_KIND)}
+
+
+def save_replies(replies: list[dict[str, Any]]) -> list[drafts.Draft]:
+    """Store drafted replies in the approval inbox, skipping tweets already handled."""
+    handled = handled_reply_tweet_ids()
+    saved = []
+    for reply in replies:
+        if str(reply.get("tweet_id")) in handled:
+            continue
+        saved.append(drafts.create(AGENT, REPLY_KIND, reply, ttl=REPLY_TTL))
+        handled.add(str(reply.get("tweet_id")))
+    return saved
+
+
+def open_reply(draft_id: str) -> drafts.Draft | None:
+    draft = drafts.get_open(draft_id)
+    return draft if draft and draft.kind == REPLY_KIND else None
+
+
+def record_reply(draft_id: str, sent: bool) -> None:
+    drafts.set_status(draft_id, "published" if sent else "failed", via="telegram", result={"sent": sent})
+
+
+def discard_reply(draft_id: str) -> None:
+    if open_reply(draft_id):
+        drafts.set_status(draft_id, "rejected", via="telegram")

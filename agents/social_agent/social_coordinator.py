@@ -179,6 +179,7 @@ class SocialAgentCoordinator:
         print(f"\033[1;95m[ASSET LOCATION]:\033[0m\n{image_path or video_path}")
         print("="*80 + "\n")
         
+        reply_drafts = []
         # Each destination is reported on its own, so a retry only re-sends where it failed
         networks = {"x": True, "facebook": True, "instagram": True}
         if self.dry_run:
@@ -203,7 +204,7 @@ class SocialAgentCoordinator:
                 networks["facebook"] = networks["instagram"] = False
 
             if draft['type'] == 'persona':
-                await self.community.reply_to_mentions(draft['persona_profile'])
+                reply_drafts = await self._draft_mention_replies(draft['persona_profile'])
                 self.memory.save_post(quote, caption, draft['persona_profile'].get("emotional_filter", "None"))
 
         networks = {k: bool(v) for k, v in networks.items()}
@@ -213,7 +214,22 @@ class SocialAgentCoordinator:
             "x_post_text": x_post_text,
             "meta_caption": caption,
             "networks": networks,
+            # IDs of drafted replies to mentions, waiting for the owner's approval
+            "reply_drafts": [d.id for d in reply_drafts],
             # Kept for older callers: Meta counts as done only when both succeeded
             "x_success": networks["x"],
             "meta_success": networks["facebook"] and networks["instagram"],
         }
+
+    async def _draft_mention_replies(self, persona_profile: dict) -> list:
+        """Draft replies to new mentions and put them in the approval inbox. Never sends."""
+        from core import social as social_core
+
+        try:
+            replies = await self.community.draft_replies(
+                persona_profile, skip_tweet_ids=social_core.handled_reply_tweet_ids()
+            )
+            return social_core.save_replies(replies)
+        except Exception as e:
+            logger.error(f"Drafting mention replies failed: {e}")
+            return []
