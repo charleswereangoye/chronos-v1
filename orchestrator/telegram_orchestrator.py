@@ -735,6 +735,8 @@ def format_markets_card(setup: dict, setup_id: str) -> tuple[str, InlineKeyboard
     lines += ["", f"🏛️ *Market Sessions:* {', '.join(active) or 'Off-Hours'} ({sessions.get('liquidity_rating', 'n/a')} Liquidity)"]
     if setup.get("strategy"):
         lines.append(f"📐 *Strategy:* {_clean(setup['strategy'])}")
+    if setup.get("price_source"):
+        lines.append(f"📡 *Prices:* {_clean(setup['price_source'])}")
     if levels.get("entry_1_aggressive_fvg") is not None and setup.get("thesis"):
         by = " (written by code)" if setup.get("explained_by") == "code" else ""
         lines += ["", f"💡 *Institutional Thesis*{by}:", _clean(setup.get("thesis", ""))]
@@ -748,6 +750,19 @@ def format_markets_card(setup: dict, setup_id: str) -> tuple[str, InlineKeyboard
         [InlineKeyboardButton("❌ Dismiss", callback_data=f"markets_dismiss_{setup_id}")],
     ]
     return "\n".join(lines), InlineKeyboardMarkup(keyboard)
+
+
+async def send_scan(message, setup: dict, setup_id: str) -> None:
+    """The scan's chart (if one was drawn), then its card."""
+    path = setup.get("chart_path")
+    if path and os.path.exists(path):
+        try:
+            with open(path, "rb") as f:
+                await message.reply_photo(photo=f, caption=f"{setup.get('pair', '')}: what the code saw")
+        except Exception as e:  # the card still goes out
+            logger.warning(f"Couldn't send the chart: {e}")
+    card_text, reply_markup = format_markets_card(setup, setup_id)
+    await safe_reply(message, card_text, reply_markup=reply_markup)
 
 
 def _remember_setup(setup: dict) -> str:
@@ -766,9 +781,7 @@ async def run_markets_analysis(update: Update, context: ContextTypes.DEFAULT_TYP
     await safe_reply(update.message, msg)
     result = await markets_core.scan(pair)
     if result.ok:
-        setup_id = _remember_setup(result.setup)
-        card_text, reply_markup = format_markets_card(result.setup, setup_id)
-        await safe_reply(update.message, card_text, reply_markup=reply_markup)
+        await send_scan(update.message, result.setup, _remember_setup(result.setup))
     else:
         await safe_reply(update.message, f"❌ Failed to analyze {pair}: {result.error}")
 
@@ -879,9 +892,7 @@ async def check_market_command(update: Update, context: ContextTypes.DEFAULT_TYP
         await safe_reply(update.message, f"❌ Failed to analyze market for {pair}: {result.error}")
         return
 
-    setup_id = _remember_setup(result.setup)
-    card_text, reply_markup = format_markets_card(result.setup, setup_id)
-    await safe_reply(update.message, card_text, reply_markup=reply_markup)
+    await send_scan(update.message, result.setup, _remember_setup(result.setup))
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -2029,6 +2040,13 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
             new_setup_id = _remember_setup(result.setup)
             card_text, reply_markup = format_markets_card(result.setup, new_setup_id)
             await safe_edit_message_text(query, card_text, reply_markup=reply_markup)
+            chart = result.setup.get("chart_path")
+            if chart and os.path.exists(chart) and query.message:
+                try:
+                    with open(chart, "rb") as f:
+                        await query.message.reply_photo(photo=f, caption=f"{result.setup.get('pair', '')}: refreshed chart")
+                except Exception as e:
+                    logger.warning(f"Couldn't send the chart: {e}")
         else:
             await safe_edit_message_text(query, f"❌ Failed to refresh {pair}: {result.error}")
 

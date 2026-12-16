@@ -37,6 +37,7 @@ class Instrument(BaseModel):
     contract: float = Field(gt=0)  # units per 1.00 lot
     decimals: int = Field(default=5, ge=0, le=8)
     lot_step: float = Field(default=0.01, gt=0)
+    twelvedata: str | None = None  # the symbol on Twelve Data, e.g. "XAU/USD" (None: not available there)
 
     @property
     def base(self) -> str | None:
@@ -56,7 +57,11 @@ class Account(BaseModel):
 
 
 class DataConfig(BaseModel):
-    source: str = "yahoo"
+    source: str = "yahoo"  # one source (older settings)
+    sources: list[str] = Field(default_factory=list)  # or several, tried in order
+
+    def order(self) -> list[str]:
+        return self.sources or [self.source]
 
 
 class MarketsConfig(BaseModel):
@@ -99,6 +104,7 @@ def _forex_pair(symbol: str) -> Instrument | None:
     return Instrument(
         symbol=symbol, kind="fx", data=f"{symbol}=X", quote=symbol[3:],
         pip=0.01 if jpy else 0.0001, contract=100_000, decimals=3 if jpy else 5,
+        twelvedata=f"{symbol[:3]}/{symbol[3:]}",
     )
 
 

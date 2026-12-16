@@ -149,14 +149,127 @@ def save_csv(candles: list[Candle], path: Path) -> None:
             w.writerow([c.timestamp, repr(c.open), repr(c.high), repr(c.low), repr(c.close), repr(c.volume)])
 
 
-SOURCES = {"yahoo": YahooFinance}
+class TwelveData:
+    """Spot prices from Twelve Data (https://twelvedata.com): XAU/USD, forex and crypto.
+
+    Needs TWELVEDATA_API_KEY in .env. The free plan allows 8 requests a minute and 800 a
+    day; a scan needs at most 3, and the candle cache keeps a day of scans near 150.
+    Requests above 8 a minute wait for the window instead of failing.
+    """
+
+    name = "twelvedata"
+    URL = "https://api.twelvedata.com/time_series"
+    INTERVALS = {"1m": "1min", "5m": "5min", "15m": "15min", "30m": "30min", "1h": "1h", "1d": "1day"}
+    # Candles asked for per interval: enough for the strategy, small to download
+    OUTPUT = {"1m": 300, "5m": 200, "15m": 300, "30m": 300, "1h": 300, "1d": 200}
+    PER_MINUTE = 8
+
+    def __init__(self, api_key: str | None = None, clock=None, sleep=None):
+        import os
+        import time
+        from collections import deque
+
+        self.api_key = api_key if api_key is not None else os.getenv("TWELVEDATA_API_KEY", "").strip()
+        self._clock, self._sleep = clock or time.monotonic, sleep or time.sleep
+        self._recent: deque[float] = deque()
+
+    def available(self) -> bool:
+        return bool(self.api_key)
+
+    def _wait_for_slot(self) -> None:
+        now = self._clock()
+        while self._recent and now - self._recent[0] >= 60:
+            self._recent.popleft()
+        if len(self._recent) >= self.PER_MINUTE:
+            self._sleep(60 - (now - self._recent[0]) + 0.5)
+            self._recent.popleft()
+        self._recent.append(self._clock())
+
+    def symbol_for(self, inst: Instrument) -> str | None:
+        return inst.twelvedata
+
+    def candles(self, inst: Instrument, interval: str, lookback: str = "") -> list[Candle]:
+        symbol = self.symbol_for(inst)
+        if not self.available() or not symbol or interval not in self.INTERVALS:
+            return []
+        self._wait_for_slot()
+        params = {"symbol": symbol, "interval": self.INTERVALS[interval], "outputsize": self.OUTPUT[interval],
+                  "timezone": "UTC", "order": "ASC", "apikey": self.api_key}
+        try:
+            resp = requests.get(self.URL, params=params, timeout=TIMEOUT)
+            data = resp.json()
+        except (requests.RequestException, ValueError) as e:
+            logger.warning("Twelve Data request for %s %s failed: %s", symbol, interval, type(e).__name__)  # no key in logs
+            return []
+        if resp.status_code != 200 or data.get("status") == "error":
+            logger.warning("Twelve Data refused %s %s: %s", symbol, interval, str(data.get("message", resp.status_code))[:160])
+            return []
+        return parse_twelvedata(data)
+
+    def last_price(self, symbol: str) -> float | None:
+        try:
+            inst = instruments.lookup(symbol)
+        except instruments.UnknownSymbol:
+            return None
+        bars = self.candles(inst, "1h")
+        return bars[-1].close if bars else None
+
+
+def parse_twelvedata(payload: dict) -> list[Candle]:
+    from datetime import UTC, datetime
+
+    out = []
+    for row in payload.get("values") or []:
+        try:
+            ts = datetime.strptime(row["datetime"], "%Y-%m-%d %H:%M:%S" if " " in row["datetime"] else "%Y-%m-%d")
+            out.append(Candle(int(ts.replace(tzinfo=UTC).timestamp()), float(row["open"]), float(row["high"]),
+                              float(row["low"]), float(row["close"]), float(row.get("volume") or 0)))
+        except (KeyError, ValueError):
+            continue
+    return sorted(out, key=lambda c: c.timestamp)
+
+
+class Chain:
+    """Try each source in order; the first one with candles wins. Remembers which one that was."""
+
+    def __init__(self, sources: list):
+        self.sources = sources
+        self.name = "+".join(s.name for s in sources)
+        self.used: dict[tuple[str, str], str] = {}
+
+    def candles(self, inst: Instrument, interval: str, lookback: str) -> list[Candle]:
+        for src in self.sources:
+            bars = src.candles(inst, interval, lookback)
+            if bars:
+                self.used[(inst.symbol, interval)] = src.name
+                return bars
+        return []
+
+    def last_price(self, symbol: str) -> float | None:
+        for src in self.sources:
+            price = src.last_price(symbol)
+            if price:
+                return price
+        return None
+
+    def used_for(self, symbol: str) -> list[str]:
+        return sorted({name for (sym, _), name in self.used.items() if sym == symbol})
+
+
+SOURCES = {"yahoo": YahooFinance, "twelvedata": TwelveData}
+LABELS = {"yahoo": "Yahoo Finance (gold: COMEX futures)", "twelvedata": "Twelve Data (spot)", "saved": "saved candles"}
 
 
 def source() -> MarketData:
-    name = instruments.config().data.source
-    if name not in SOURCES:
-        raise ValueError(f"Unknown market data source {name!r} in config/markets.toml; choose from {sorted(SOURCES)}")
-    return SOURCES[name]()
+    """The configured sources in order (config/markets.toml [data] sources). A source that
+    isn't set up (no key) is skipped, so the chain falls back to the next one."""
+    names = instruments.config().data.order()
+    unknown = [n for n in names if n not in SOURCES]
+    if unknown:
+        raise ValueError(f"Unknown market data source {unknown[0]!r} in config/markets.toml; choose from {sorted(SOURCES)}")
+    chosen = [SOURCES[n]() for n in names]
+    chosen = [s for s in chosen if getattr(s, "available", lambda: True)()] or [YahooFinance()]
+    return chosen[0] if len(chosen) == 1 else Chain(chosen)
 
 
 # --- what a scan fetches, and a small cache so frequent scans download less -------------------

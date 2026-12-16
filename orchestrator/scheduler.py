@@ -128,6 +128,13 @@ class AutonomousScheduler:
 
                     setup_id = _remember_setup(result.setup)
                     card_text, reply_markup = format_markets_card(result.setup, setup_id)
+                    chart = result.setup.get("chart_path")
+                    if chart and os.path.exists(chart):
+                        try:
+                            with open(chart, "rb") as f:
+                                await self.app.bot.send_photo(chat_id=self.target_chat_id, photo=f, caption=f"{symbol}: what the code saw")
+                        except Exception as e:
+                            logger.warning(f"Couldn't send the chart: {e}")
                     await self.app.bot.send_message(
                         chat_id=self.target_chat_id,
                         text=f"🚨 *AUTONOMOUS SCANNER: SETUP FOUND* 🚨\n\n{card_text}",

@@ -18,14 +18,19 @@
 #   contract  units per 1.00 lot
 #   decimals  price decimals to show
 #   lot_step  smallest lot increment your broker allows (default 0.01)
+#   twelvedata  the symbol on Twelve Data (forex pairs get it automatically; leave it
+#             out where Twelve Data's free plan has no data, e.g. indices)
 
 [account]
 # Currency of the account balance (FOREX_ACCOUNT_BALANCE in .env)
 currency = "USD"
 
 [data]
-# Where prices come from: "yahoo" (free, no key)
-source = "yahoo"
+# Where prices come from, tried in order for each request:
+#   "twelvedata"  spot prices (XAU/USD, forex, crypto); free key: TWELVEDATA_API_KEY in .env
+#   "yahoo"       free, no key; gold there is COMEX futures (a few dollars off spot)
+# A source without its key is skipped, so this works before you add the key.
+sources = ["twelvedata", "yahoo"]
 
 [aliases]
 GOLD = "XAUUSD"
@@ -45,6 +50,7 @@ quote = "USD"
 pip = 0.10
 contract = 100         # ounces
 decimals = 2
+twelvedata = "XAU/USD"
 
 [instruments.XAGUSD]
 kind = "metal"
@@ -53,6 +59,7 @@ quote = "USD"
 pip = 0.01
 contract = 5000        # ounces
 decimals = 3
+twelvedata = "XAG/USD"
 
 [instruments.US500]
 kind = "index"
@@ -94,6 +101,7 @@ pip = 1.0
 contract = 1
 decimals = 2
 lot_step = 0.001
+twelvedata = "BTC/USD"
 
 [instruments.ETHUSD]
 kind = "crypto"
@@ -103,3 +111,5 @@ pip = 0.1
 contract = 1
 decimals = 2
 lot_step = 0.001
+
+twelvedata = "ETH/USD"

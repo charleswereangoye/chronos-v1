@@ -191,7 +191,7 @@ def test_regime_analyzer_reads_from_the_configured_source():
 
 def test_unknown_source_is_a_clear_error(tmp_path, monkeypatch):
     local = tmp_path / "m.toml"
-    local.write_text('[data]\nsource = "bloomberg"\n', encoding="utf-8")
+    local.write_text('[data]\nsources = ["bloomberg"]\n', encoding="utf-8")
     monkeypatch.setenv("CHRONOS_MARKETS_CONFIG", str(local))
     instruments.config.cache_clear()
     with pytest.raises(ValueError, match="bloomberg"):
