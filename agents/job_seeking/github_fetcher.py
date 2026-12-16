@@ -3,6 +3,8 @@ import requests
 import logging
 from typing import Dict, Any
 
+from core.profile import load_profile
+
 logger = logging.getLogger("GithubFetcher")
 
 class GithubFetcher:
@@ -49,9 +51,12 @@ class GithubFetcher:
             languages = {}
             projects = []
             
+            include_private = load_profile().sources.github_include_private
             for repo in repos:
                 if repo.get("fork"):
                     continue # Skip forks
+                if repo.get("private") and not include_private:
+                    continue # Private repos stay out of LLM prompts unless the profile allows them
                 
                 lang = repo.get("language")
                 if lang:

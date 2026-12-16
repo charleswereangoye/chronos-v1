@@ -7,21 +7,13 @@ from typing import Optional, Dict, Any
 from agents.job_seeking.github_fetcher import GithubFetcher
 from agents.job_seeking.linkedin_scraper import LinkedinScraper
 from agents.job_seeking.resume_parser import ResumeParser
+from core.profile import load_profile
 from shared.llm import generate_json_with_failover
 
 logger = logging.getLogger("ProfileSynthesizer")
 
 CACHE_TTL_HOURS = 6
 
-DEFAULT_CONTACT = {
-    "name": "Charles Were Angoye",
-    "email": "charleswereangoye@gmail.com",
-    "phone": "KE: [phone removed] | RW: [phone removed]",
-    "location": "Kigali, Rwanda / Nairobi, Kenya (GMT+2 / EAT)",
-    "portfolio": "charleswereangoye.dev",
-    "github": "github.com/charleswereangoye",
-    "linkedin": "linkedin.com/in/charles-were-angoye-21a661326"
-}
 
 class ProfileSynthesizer:
     def __init__(self):
@@ -56,7 +48,7 @@ class ProfileSynthesizer:
         return None
 
     def _ensure_contact_fields(self, profile: Dict[str, Any]) -> Dict[str, Any]:
-        for k, v in DEFAULT_CONTACT.items():
+        for k, v in load_profile().contact().items():
             if not profile.get(k):
                 profile[k] = v
         return profile
@@ -85,6 +77,7 @@ class ProfileSynthesizer:
         github_data = self.github.fetch_user_data()
         linkedin_data = await self.linkedin.scrape_profile()
 
+        base = load_profile().candidate()
         prompt = f"""
 You are an expert technical talent agent and recruiter.
 Analyze the candidate's real-time data from LinkedIn, GitHub, and Resume to dynamically construct an accurate, up-to-date master candidate profile.
@@ -99,92 +92,18 @@ CRITICAL INSTRUCTIONS:
    - Determine the candidate's professional level (intern, entry-level, junior, mid-level, or senior) strictly from their live LinkedIn headline/experience and GitHub activity.
 3. EXTRACT VERIFIED SKILLS, EXPERIENCES & TECHNICAL PROJECTS:
    - Extract verified languages, frameworks, databases, and DevOps tools directly from GitHub repositories and LinkedIn skills.
-   - Extract professional experiences and technical projects (e.g. Trajour, InternLink, Chronos, Personal Portfolio at charleswereangoye.dev).
-4. PRESERVE DUAL CONTACT INFORMATION:
-   - Phone must include both Kenyan and Rwandan numbers: "KE: [phone removed] | RW: [phone removed]"
-   - Location: "Kigali, Rwanda / Nairobi, Kenya (GMT+2 / EAT)"
-   - Portfolio: "charleswereangoye.dev"
+   - Start from the owner-maintained BASE PROFILE below and keep its experience, projects and education unless live data shows a newer version.
+   - Never invent roles, employers, degrees or skills that no source shows.
+4. CONTACT DETAILS: copy name, email, phone, location, portfolio, github and linkedin exactly from the BASE PROFILE.
 5. ABSOLUTELY NO em-dashes (—). Use standard hyphens (-) or colons (:).
-6. Return ONLY valid JSON matching this schema:
+6. Return ONLY valid JSON with the same keys and structure as the BASE PROFILE:
+   name, email, phone, location, portfolio, github, linkedin, title, seniority_level
+   (intern | entry-level | junior | mid-level | senior), current_status, target_company (empty string),
+   summary (2-3 sentences), skills (list of strings), experience (list of {{role, company, duration, highlights}}),
+   projects (list of {{name, role, stack, highlights}}), education (list of {{degree, institution, location, year}}).
 
-{{
-    "name": "Charles Were Angoye",
-    "title": "Current Professional Title (e.g. Full-Stack Software Engineer or Software Engineering Student)",
-    "seniority_level": "intern | entry-level | junior | mid-level | senior",
-    "current_status": "Concise 1-sentence description of current educational/employment status",
-    "email": "charleswereangoye@gmail.com",
-    "phone": "KE: [phone removed] | RW: [phone removed]",
-    "location": "Kigali, Rwanda / Nairobi, Kenya (GMT+2 / EAT)",
-    "portfolio": "charleswereangoye.dev",
-    "github": "github.com/charleswereangoye",
-    "linkedin": "linkedin.com/in/charles-were-angoye-21a661326",
-    "target_company": "",
-    "summary": "A powerful 2-3 sentence professional summary highlighting core strengths and full-stack capabilities.",
-    "skills": ["JavaScript", "TypeScript", "Python", "React", "Next.js", "Flask", "Node.js", "PostgreSQL", "Docker", "REST APIs", "Tailwind CSS"],
-    "experience": [
-        {{
-            "role": "Backend Developer Intern & Team Lead",
-            "company": "Infinity Innovations Co.",
-            "duration": "May 2026 - August 2026",
-            "highlights": [
-                "Led backend development workflows, assigning daily tasks and performing rigorous code reviews to maintain repository stability.",
-                "Engineered scalable RESTful API endpoints and optimized database schemas in Python and PostgreSQL for low-latency client requests."
-            ]
-        }}
-    ],
-    "projects": [
-        {{
-            "name": "Trajour: Forex Trading Journal & Analytics Dashboard",
-            "role": "Full-Stack Developer & UI Designer",
-            "stack": "Next.js, React, PostgreSQL, Supabase, Tailwind CSS",
-            "highlights": [
-                "Architected a data-dense financial journal to log trade setups, pattern metrics, and personal psychology data.",
-                "Integrated PostgreSQL with Supabase for relational trade data and engineered a high-performance analytics UI."
-            ]
-        }},
-        {{
-            "name": "InternLink: Student & SME Discovery Portal",
-            "role": "Backend Developer",
-            "stack": "Python, Flask, Cloud SQL, Chart.js, REST APIs",
-            "highlights": [
-                "Built a skill-based candidate matching system and integrated Chart.js for visualization dashboards.",
-                "Migrated relational database infrastructure from SQLite to Cloud SQL for enhanced security and scalability."
-            ]
-        }},
-        {{
-            "name": "Chronos: Autonomous Multi-Agent Operating System",
-            "role": "Lead Architect & Systems Engineer",
-            "stack": "Python, Podman/Docker, Playwright, Gemini LLMs, Telegram API",
-            "highlights": [
-                "Engineered a containerized multi-agent system executing autonomous job radar, CV tailoring, and browser workflows.",
-                "Implemented resilient LLM failover, API load-balancing, and asynchronous message dispatching via Telegram."
-            ]
-        }},
-        {{
-            "name": "Personal Developer Portfolio",
-            "role": "Full-Stack Developer",
-            "stack": "Next.js, React, TypeScript, Tailwind CSS, Framer Motion",
-            "highlights": [
-                "Deployed high-performance developer portfolio at charleswereangoye.dev with dark/light themes and fluid micro-interactions.",
-                "Optimized asset loading, site architecture, and technical SEO for 100% Lighthouse performance scores."
-            ]
-        }}
-    ],
-    "education": [
-        {{
-            "degree": "Bachelor of Science in Software Engineering",
-            "institution": "The African Leadership University (ALU)",
-            "location": "Kigali, Rwanda",
-            "year": "Jan 2025 - Expected Jan 2028"
-        }},
-        {{
-            "degree": "International Certificate of Digital Literacy (ICDL)",
-            "institution": "Computer Pride",
-            "location": "Nairobi, Kenya",
-            "year": "May 2024 - Sep 2024"
-        }}
-    ]
-}}
+--- BASE PROFILE (owner-maintained) ---
+{json.dumps(base, indent=2, ensure_ascii=False)}
 
 LIVE CANDIDATE DATA:
 --- LINKEDIN ---
@@ -196,58 +115,7 @@ LIVE CANDIDATE DATA:
 --- RESUME ---
 {resume_text if resume_text else "No local base resume PDF supplied. Derive strictly from LinkedIn & GitHub."}
 """
-        fallback_profile = {
-            "name": "Charles Were Angoye",
-            "title": "Full-Stack Software Engineer",
-            "seniority_level": "junior",
-            "current_status": "Software Engineering Student actively seeking roles",
-            "email": "charleswereangoye@gmail.com",
-            "phone": "KE: [phone removed] | RW: [phone removed]",
-            "location": "Kigali, Rwanda / Nairobi, Kenya (GMT+2 / EAT)",
-            "portfolio": "charleswereangoye.dev",
-            "github": "github.com/charleswereangoye",
-            "linkedin": "linkedin.com/in/charles-were-angoye-21a661326",
-            "summary": "Full-Stack Software Engineer specializing in modern React/Next.js frontends, Python/Flask backends, PostgreSQL databases, and containerized Docker environments.",
-            "skills": ["JavaScript (ES6+)", "TypeScript", "Python (Flask / FastAPI)", "React", "Next.js", "Tailwind CSS", "Node.js", "PostgreSQL", "Supabase", "Docker", "REST APIs", "Linux (Arch/CachyOS)"],
-            "experience": [
-                {
-                    "role": "Backend Developer Intern & Team Lead",
-                    "company": "Infinity Innovations Co.",
-                    "duration": "May 2026 - August 2026",
-                    "highlights": [
-                        "Stepped up as the backend team lead, assigning daily tasks and conducting code reviews to maintain repository stability.",
-                        "Architected scalable RESTful API endpoints and optimized database schemas in Python and PostgreSQL."
-                    ]
-                }
-            ],
-            "projects": [
-                {
-                    "name": "Trajour: Forex Trading Journal & Analytics Dashboard",
-                    "role": "Full-Stack Developer & UI Designer",
-                    "stack": "Next.js, React, PostgreSQL, Supabase, Tailwind CSS",
-                    "highlights": [
-                        "Architected a custom data-dense financial journal to log trade setups and pattern metrics.",
-                        "Integrated PostgreSQL with Supabase to manage relational financial data securely."
-                    ]
-                },
-                {
-                    "name": "Chronos: Autonomous Multi-Agent Operating System",
-                    "role": "Lead Architect & Systems Engineer",
-                    "stack": "Python, Podman, Playwright, Gemini LLMs",
-                    "highlights": [
-                        "Architected autonomous multi-agent orchestration pipelines using Python, Podman, and Playwright for real-time workflows."
-                    ]
-                }
-            ],
-            "education": [
-                {
-                    "degree": "Bachelor of Science in Software Engineering",
-                    "institution": "The African Leadership University (ALU)",
-                    "location": "Kigali, Rwanda",
-                    "year": "Jan 2025 - Expected Jan 2028"
-                }
-            ]
-        }
+        fallback_profile = base
 
         try:
             profile = generate_json_with_failover(
