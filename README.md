@@ -1,7 +1,5 @@
-> [!IMPORTANT]
-> ### 📦 Archived — Chronos v1
-> **Chronos v1 is complete and frozen as a public, read-only reference.**
-> Active development has moved to a private v2 rebuild. This repository documents the original prototype and architecture, and is preserved for historical reference. No further updates, issues, or pull requests will be accepted.
+> [!NOTE]
+> **Chronos v1 is back in active development.** It is being cleaned up and hardened in place: owner-only access, honest CI, lighter dependencies, and logic moved out of the Telegram layer. See [docs/RECOVERY_PLAN.md](docs/RECOVERY_PLAN.md).
 
 <div align="center">
 
@@ -9,7 +7,7 @@
 
 # Chronos: Autonomous Multi-Agent Operating System
 
-**An Enterprise-Grade, Modular Framework for Scalable Autonomous Workflows**
+**A personal multi-agent system: gold-market scanner, job finder, social publisher and chat assistant, supervised from Telegram.**
 
 [![Python Version](https://img.shields.io/badge/Python-3.11+-blue.svg?style=for-the-badge&logo=python)](#)
 [![Gemini LLM](https://img.shields.io/badge/LLM-Gemini_Pro-orange.svg?style=for-the-badge&logo=googlegemini)](#)
@@ -23,9 +21,9 @@
 
 ## 1. Executive Summary
 
-**Chronos** is an advanced, autonomous multi-agent operating system engineered to execute complex, real-world workflows dynamically. Designed for scalability and resilience, the framework seamlessly integrates Large Language Models (LLMs) with headless browser automation, delivering a highly extensible platform for multi-domain operations. 
+**Chronos** runs a set of AI agents for one owner. Each agent does a specific job (scanning the gold market during trading sessions, finding and tailoring job applications, rendering and publishing social posts, answering chat and voice notes) and sends anything that would leave the machine to the owner for approval first.
 
-By abstracting the orchestration layer from specialized sub-agents, Chronos enables organizations to deploy scalable digital workforce solutions—spanning data analysis, intelligent media distribution, and automated interactions—with near-zero operational overhead.
+It uses Google Gemini (with Groq as a fallback), Playwright for rendering and scraping, and runs in Docker.
 
 ---
 
