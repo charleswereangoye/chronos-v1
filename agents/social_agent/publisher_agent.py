@@ -16,6 +16,9 @@ from shared.logger import get_logger
 
 logger = get_logger("PublisherAgent")
 
+# Meta destinations, published and reported separately
+META_TARGETS = ("facebook", "instagram")
+
 class PublisherAgent:
     def __init__(self):
         pass
@@ -209,34 +212,53 @@ class PublisherAgent:
         logger.error("IG media processing timed out.")
         return False
 
-    def post_to_meta(self, caption: str, image_path: str):
-        """Blocking: call via asyncio.to_thread from async code."""
-        if not all([FB_PAGE_ID, IG_USER_ID, META_PAGE_ACCESS_TOKEN]):
-            logger.error("Missing Meta API credentials in .env file.")
-            return False
+    def post_to_meta(self, caption: str, image_path: str, targets=META_TARGETS) -> dict:
+        """Blocking: call via asyncio.to_thread from async code.
 
+        Posts an image to the given targets ("facebook", "instagram") and returns
+        {target: succeeded}. Instagram needs the image at a public URL, so the photo
+        is always uploaded to the Facebook Page first; it is published there only if
+        "facebook" is a target (otherwise it stays an unpublished upload).
+        """
+        targets = tuple(t for t in META_TARGETS if t in targets)
+        results = {t: False for t in targets}
+        if not targets:
+            return results
+        if not FB_PAGE_ID or not META_PAGE_ACCESS_TOKEN or ("instagram" in targets and not IG_USER_ID):
+            logger.error("Missing Meta API credentials in .env file.")
+            return results
         if not os.path.exists(image_path):
             logger.error(f"Image file not found at {image_path}")
-            return False
+            return results
 
-        logger.info("--- STARTING META (FB & IG) PUBLISHING ---")
+        logger.info(f"--- STARTING META PUBLISHING ({', '.join(targets)}) ---")
         try:
+            publish_on_facebook = "facebook" in targets
             with open(image_path, "rb") as image_file:
                 fb_data = self._graph(
                     "POST", f"{FB_PAGE_ID}/photos", timeout=120.0,
-                    data={"caption": caption}, files={"source": image_file},
+                    data={"caption": caption, "published": "true" if publish_on_facebook else "false"},
+                    files={"source": image_file},
                 )
             if "id" not in fb_data:
-                logger.error(f"Facebook Posting Failed: {fb_data}")
-                return False
-
+                logger.error(f"Facebook photo upload failed: {fb_data}")
+                return results
             photo_id = fb_data["id"]
-            logger.info(f"Published to Facebook Page (Photo ID: {photo_id})")
+            if publish_on_facebook:
+                results["facebook"] = True
+                logger.info(f"Published to Facebook Page (Photo ID: {photo_id})")
 
-            # IG needs an image URL; reuse the copy Facebook now hosts.
-            photo_res = self._graph("GET", photo_id, params={"fields": "images"})
+            if "instagram" in targets:
+                results["instagram"] = self._publish_ig_image(photo_id, caption)
+        except Exception as e:
+            logger.error(f"Meta Pipeline Failed: {e}")
+        return results
+
+    def _publish_ig_image(self, fb_photo_id: str, caption: str) -> bool:
+        """Instagram feed post using the copy of the image Facebook now hosts."""
+        try:
+            photo_res = self._graph("GET", fb_photo_id, params={"fields": "images"})
             public_image_url = photo_res["images"][0]["source"]
-
             container_res = self._graph(
                 "POST", f"{IG_USER_ID}/media",
                 data={"image_url": public_image_url, "caption": caption},
@@ -244,20 +266,17 @@ class PublisherAgent:
             if "id" not in container_res:
                 logger.error(f"Instagram Container Creation Failed: {container_res}")
                 return False
-
             container_id = container_res["id"]
             if not self._wait_for_ig_container(container_id, attempts=12, delay=3.0):
                 return False
-
             publish_res = self._graph("POST", f"{IG_USER_ID}/media_publish", data={"creation_id": container_id})
             if "id" in publish_res:
                 logger.info(f"Published to Instagram Feed (Post ID: {publish_res['id']})")
                 return True
             logger.error(f"Instagram Publishing Failed: {publish_res}")
-            return False
         except Exception as e:
-            logger.error(f"Meta Pipeline Failed: {e}")
-            return False
+            logger.error(f"Instagram publishing failed: {e}")
+        return False
 
     async def post_video_to_x(self, caption: str, video_path: str) -> bool:
         logger.info("Preparing to post Video to X...")
@@ -280,81 +299,80 @@ class PublisherAgent:
             traceback.print_exc()
             return False
 
-    def post_reel_to_meta(self, caption: str, video_path: str) -> bool:
+    def post_reel_to_meta(self, caption: str, video_path: str, targets=META_TARGETS) -> dict:
         """Blocking: call via asyncio.to_thread from async code.
 
-        Both Facebook and Instagram use Meta's own resumable upload
-        (rupload.facebook.com), so the video is never put on a public host.
+        Publishes a reel to the given targets and returns {target: succeeded}. Both
+        use Meta's own resumable upload, so the video is never put on a public host.
         """
-        if not all([FB_PAGE_ID, IG_USER_ID, META_PAGE_ACCESS_TOKEN]):
+        targets = tuple(t for t in META_TARGETS if t in targets)
+        results = {t: False for t in targets}
+        if not targets:
+            return results
+        if not META_PAGE_ACCESS_TOKEN or ("facebook" in targets and not FB_PAGE_ID) or ("instagram" in targets and not IG_USER_ID):
             logger.error("Missing Meta API credentials in .env file.")
-            return False
-
+            return results
         if not os.path.exists(video_path):
             logger.error(f"Video file not found at {video_path}")
-            return False
+            return results
 
-        logger.info("--- STARTING META REELS PUBLISHING ---")
-        overall_success = True
+        logger.info(f"--- STARTING META REELS PUBLISHING ({', '.join(targets)}) ---")
         with open(video_path, "rb") as f:
             video_data = f.read()
         upload_headers = self._auth_headers({"offset": "0", "file_size": str(len(video_data))})
+        if "facebook" in targets:
+            results["facebook"] = self._publish_fb_reel(caption, video_data, upload_headers)
+        if "instagram" in targets:
+            results["instagram"] = self._publish_ig_reel(caption, video_data, upload_headers)
+        return results
 
-        # 1. FACEBOOK REELS
+    def _publish_fb_reel(self, caption: str, video_data: bytes, upload_headers: dict) -> bool:
         try:
             init_res = self._graph("POST", f"{FB_PAGE_ID}/video_reels", data={"upload_phase": "start"})
-            if "video_id" in init_res:
-                video_id = init_res["video_id"]
-                up = requests.post(init_res["upload_url"], headers=upload_headers, data=video_data, timeout=300.0)
-                if up.status_code >= 400:
-                    logger.error(f"Facebook Reel upload failed: HTTP {up.status_code} {up.text[:300]}")
-                    overall_success = False
-                else:
-                    finish_res = self._graph("POST", f"{FB_PAGE_ID}/video_reels", data={
-                        "upload_phase": "finish",
-                        "video_id": video_id,
-                        "video_state": "PUBLISHED",
-                        "description": caption,
-                    })
-                    if finish_res.get("success"):
-                        logger.info(f"Successfully published to Facebook Reels (Video ID: {video_id})")
-                    else:
-                        logger.error(f"Failed to finalize Facebook Reel: {finish_res}")
-                        overall_success = False
-            else:
+            if "video_id" not in init_res:
                 logger.error(f"Failed to initialize Facebook Reel upload: {init_res}")
-                overall_success = False
+                return False
+            video_id = init_res["video_id"]
+            up = requests.post(init_res["upload_url"], headers=upload_headers, data=video_data, timeout=300.0)
+            if up.status_code >= 400:
+                logger.error(f"Facebook Reel upload failed: HTTP {up.status_code} {up.text[:300]}")
+                return False
+            finish_res = self._graph("POST", f"{FB_PAGE_ID}/video_reels", data={
+                "upload_phase": "finish",
+                "video_id": video_id,
+                "video_state": "PUBLISHED",
+                "description": caption,
+            })
+            if finish_res.get("success"):
+                logger.info(f"Successfully published to Facebook Reels (Video ID: {video_id})")
+                return True
+            logger.error(f"Failed to finalize Facebook Reel: {finish_res}")
         except Exception as e:
             logger.error(f"Facebook Reels Pipeline Failed: {e}")
-            overall_success = False
+        return False
 
-        # 2. INSTAGRAM REELS (resumable upload, no public URL needed)
+    def _publish_ig_reel(self, caption: str, video_data: bytes, upload_headers: dict) -> bool:
         try:
             ig_res = self._graph("POST", f"{IG_USER_ID}/media", data={
                 "media_type": "REELS",
                 "upload_type": "resumable",
                 "caption": caption,
             })
-            if "id" in ig_res and ig_res.get("uri"):
-                container_id = ig_res["id"]
-                up = requests.post(ig_res["uri"], headers=upload_headers, data=video_data, timeout=300.0)
-                if up.status_code >= 400:
-                    logger.error(f"IG Reel upload failed: HTTP {up.status_code} {up.text[:300]}")
-                    overall_success = False
-                elif self._wait_for_ig_container(container_id):
-                    ig_pub_res = self._graph("POST", f"{IG_USER_ID}/media_publish", data={"creation_id": container_id})
-                    if "id" in ig_pub_res:
-                        logger.info(f"Successfully published to Instagram Reels (Post ID: {ig_pub_res['id']})")
-                    else:
-                        logger.error(f"IG Publish failed: {ig_pub_res}")
-                        overall_success = False
-                else:
-                    overall_success = False
-            else:
+            if "id" not in ig_res or not ig_res.get("uri"):
                 logger.error(f"IG resumable container creation failed: {ig_res}")
-                overall_success = False
+                return False
+            container_id = ig_res["id"]
+            up = requests.post(ig_res["uri"], headers=upload_headers, data=video_data, timeout=300.0)
+            if up.status_code >= 400:
+                logger.error(f"IG Reel upload failed: HTTP {up.status_code} {up.text[:300]}")
+                return False
+            if not self._wait_for_ig_container(container_id):
+                return False
+            ig_pub_res = self._graph("POST", f"{IG_USER_ID}/media_publish", data={"creation_id": container_id})
+            if "id" in ig_pub_res:
+                logger.info(f"Successfully published to Instagram Reels (Post ID: {ig_pub_res['id']})")
+                return True
+            logger.error(f"IG Publish failed: {ig_pub_res}")
         except Exception as e:
             logger.error(f"Instagram Reels Pipeline Failed: {e}")
-            overall_success = False
-
-        return overall_success
+        return False

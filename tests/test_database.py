@@ -173,7 +173,7 @@ def test_partial_publish_then_retry_only_failed_network():
     social_core.record_publish(d, {"x_success": True, "meta_success": False, "image_path": "/tmp/a.png", "meta_caption": "c"})
     failed = social_core.failed_upload()
     assert failed.status == "partially_published"
-    assert failed.result["networks"] == {"x": True, "meta": False}
+    assert failed.result["networks"] == {"x": True, "facebook": False, "instagram": False}
     social_core.record_retry(failed.id, {"x": True, "meta": True})
     assert drafts.get(failed.id).status == "published"
     assert social_core.failed_upload() is None
@@ -186,7 +186,7 @@ async def test_retry_menu_skips_networks_that_already_succeeded(monkeypatch):
     social_core.record_publish(d, {"x_success": True, "meta_success": False, "image_path": "/tmp/a.png", "meta_caption": "c"})
     publisher = MagicMock()
     publisher.post_to_x_stealth = AsyncMock(return_value=True)
-    publisher.post_to_meta = MagicMock(return_value=True)
+    publisher.post_to_meta = MagicMock(return_value={"facebook": True, "instagram": True})
     monkeypatch.setattr(bot.agents, "social", lambda: MagicMock(publisher=publisher))
     update = MagicMock()
     update.message.text = "8. 🔁 Retry Failed Network Uploads"

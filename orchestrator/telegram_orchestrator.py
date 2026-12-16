@@ -1059,37 +1059,29 @@ async def social_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
         stored = failed.result or {}
         caption = stored.get("caption", "")
         media_path = stored.get("media_path", "")
-        succeeded = stored.get("networks", {})
         x_post_text = stored.get("x_post_text") or caption
+        networks = social_core.normalize_networks(stored.get("networks"))
+        is_video = bool(media_path and media_path.endswith(".mp4"))
 
         try:
-            x_success = succeeded.get("x", True)
-            meta_success = succeeded.get("meta", True)
-
-            if not x_success:
-                if media_path and media_path.endswith(".mp4"):
-                    x_success = await agents.social().publisher.post_video_to_x(
-                        x_post_text, media_path
-                    )
+            publisher = agents.social().publisher
+            if not networks["x"]:
+                if is_video:
+                    networks["x"] = await publisher.post_video_to_x(x_post_text, media_path)
                 else:
-                    x_success = await agents.social().publisher.post_to_x_stealth(
-                        x_post_text, image_path=media_path
-                    )
+                    networks["x"] = await publisher.post_to_x_stealth(x_post_text, image_path=media_path)
 
-            if not meta_success:
-                if media_path and media_path.endswith(".mp4"):
-                    meta_success = await asyncio.to_thread(agents.social().publisher.post_reel_to_meta, caption, media_path
-                    )
-                else:
-                    meta_success = await asyncio.to_thread(agents.social().publisher.post_to_meta, caption, image_path=media_path
-                    )
+            # Only the Meta destinations that failed: never post to Facebook twice
+            meta_targets = tuple(n for n in ("facebook", "instagram") if not networks[n])
+            if meta_targets:
+                send = publisher.post_reel_to_meta if is_video else publisher.post_to_meta
+                networks.update(await asyncio.to_thread(send, caption, media_path, targets=meta_targets))
 
-            x_icon = "✅" if x_success else "❌ FAILED"
-            m_icon = "✅" if meta_success else "❌ FAILED"
-
-            msg = f"✅ *Retry Complete!*\n\n*X Post ({x_icon})*\n*Meta ({m_icon})*"
-            await update.message.reply_text(msg, parse_mode="Markdown")
-            social_core.record_retry(failed.id, {"x": bool(x_success), "meta": bool(meta_success)})
+            networks = {k: bool(v) for k, v in networks.items()}
+            await update.message.reply_text(
+                f"✅ *Retry Complete!*\n\n{_network_lines(networks)}", parse_mode="Markdown"
+            )
+            social_core.record_retry(failed.id, networks)
         except Exception as e:
             await update.message.reply_text(f"❌ Error: {e}")
 
@@ -1138,6 +1130,12 @@ async def drafts_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     return REVIEW_POST
 
 
+def _network_lines(networks: dict) -> str:
+    """One status line per destination, e.g. "X ✅ · Facebook ✅ · Instagram ❌ FAILED"."""
+    names = {"x": "X", "facebook": "Facebook", "instagram": "Instagram"}
+    return " · ".join(f"{names[n]} {'✅' if ok else '❌ FAILED'}" for n, ok in networks.items())
+
+
 def _critic_note(draft: dict) -> str:
     """A warning line when the Critic didn't approve a persona draft."""
     verdict = draft.get("critic")
@@ -1170,16 +1168,18 @@ async def review_post_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
         )
         try:
             result = await agents.social().publish_approved_post(draft)
-            x_success = result.get("x_success", True)
-            meta_success = result.get("meta_success", True)
-
-            x_icon = "✅" if x_success else "❌ FAILED"
-            m_icon = "✅" if meta_success else "❌ FAILED"
-
+            networks = social_core.normalize_networks(
+                result.get("networks") or {"x": result.get("x_success", True), "meta": result.get("meta_success", True)}
+            )
             if draft["type"] == "video":
-                msg = f"✅ *Pipeline Complete!*\n\n*X Post ({x_icon})*\n*Meta ({m_icon})*\n\n*Caption:*\n{result.get('meta_caption', '')}"
+                msg = f"✅ *Pipeline Complete!*\n\n{_network_lines(networks)}\n\n*Caption:*\n{result.get('meta_caption', '')}"
             else:
-                msg = f"✅ *Pipeline Complete!*\n\n*X Post ({x_icon}):*\n{result.get('x_post_text', '')}\n\n*Meta Caption ({m_icon}):*\n{result.get('meta_caption', '')}"
+                msg = (
+                    f"✅ *Pipeline Complete!*\n\n{_network_lines(networks)}\n\n*X Post:*\n{result.get('x_post_text', '')}"
+                    f"\n\n*Meta Caption:*\n{result.get('meta_caption', '')}"
+                )
+            if not all(networks.values()):
+                msg += "\n\n_Use 'Retry Failed Network Uploads' in the Social menu to resend only to the failed ones._"
 
             social_core.record_publish(draft, result)
             media_path = result.get("image_path")
