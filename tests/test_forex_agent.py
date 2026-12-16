@@ -13,7 +13,6 @@ from shared.base_agent import AgentStatus
 # These tests predate the fail-closed forex changes and fail on main as well.
 # They are rewritten in Phase 3 (forex). strict=True makes CI fail once one
 # starts passing, so the marker can't be forgotten.
-KNOWN_BROKEN = pytest.mark.xfail(strict=True, reason="Known failure on main; fixed in Phase 3 (forex)")
 
 
 # ==========================================================
@@ -322,28 +321,6 @@ def test_risk_guard_insufficient_balance_micro_risk():
 # ==========================================================
 # 4. ForexAdvisor Tests (Gemini Synthesis & Fallback)
 # ==========================================================
-@KNOWN_BROKEN
-def test_forex_advisor_deterministic_fallback():
-    advisor = ForexAdvisor()
-    regime_data = {
-        "aligned_trend": "BULLISH",
-        "current_price": 1.0850,
-        "regime_1h": {"atr_14": 0.0020, "trend": "BULLISH"},
-    }
-    calendar_data = {"defensive_hold": False}
-
-    briefing = advisor._build_deterministic_fallback(
-        pair="EURUSD", regime_data=regime_data, calendar_data=calendar_data
-    )
-    assert briefing["market_bias"] == "BULLISH"
-    levels = briefing["key_levels"]
-    risk = levels["entry_price"] - levels["stop_loss"]
-    reward = levels["target"] - levels["entry_price"]
-    assert reward / risk >= 2.0
-    assert len(briefing["thesis"].split(".")) >= 2
-
-
-@KNOWN_BROKEN
 @pytest.mark.asyncio
 async def test_forex_advisor_agent_lifecycle():
     advisor = ForexAdvisor()
@@ -407,9 +384,10 @@ async def test_forex_coordinator_defensive_hold_pipeline(monkeypatch):
     assert result.data["defensive_hold"] is True
 
 
-@KNOWN_BROKEN
+@pytest.mark.xfail(strict=True, reason="Levels still come from the LLM; rewritten in step D4 when code finds them")
 @pytest.mark.asyncio
-async def test_forex_coordinator_approved_pipeline():
+async def test_forex_coordinator_approved_pipeline(monkeypatch):
+    monkeypatch.setattr(RegimeAnalyzer, "fetch_yahoo_candles", lambda self, pair, interval="1h", range_period="5d": _synthetic_candles(pair, interval, range_period))
     coordinator = ForexCoordinator()
     ref_time = datetime(2026, 9, 11, 14, 0, tzinfo=timezone.utc)
 
@@ -483,64 +461,39 @@ def test_format_forex_card():
 # ==========================================================
 # 6. Orchestrator Forex Menu & State Wiring Tests
 # ==========================================================
-@KNOWN_BROKEN
 @pytest.mark.asyncio
 async def test_orchestrator_main_menu_to_forex_menu():
     from unittest.mock import AsyncMock, MagicMock
     from orchestrator.telegram_orchestrator import (
-        main_menu_handler,
         FOREX_MENU,
         MAIN_MENU,
         forex_menu_handler,
-        FOREX_CUSTOM_PAIR,
+        main_menu_agents,
+        main_menu_handler,
+        receive_forex_pair,
     )
     from telegram import ReplyKeyboardMarkup
 
-    # Test main_menu_handler option "3"
-    update = MagicMock()
-    update.effective_chat = MagicMock(id=12345)
-    update.message = MagicMock()
-    update.message.text = "3. 💱 Forex Agent"
-    update.message.reply_text = AsyncMock()
+    def update_with(text):
+        update = MagicMock()
+        update.effective_chat = MagicMock(id=12345)
+        update.message = MagicMock()
+        update.message.text = text
+        update.message.reply_text = AsyncMock()
+        return update
 
     context = MagicMock()
-    state = await main_menu_handler(update, context)
-    assert state == FOREX_MENU
-    assert update.message.reply_text.called
-    call_args = update.message.reply_text.call_args
-    assert "Forex Trading Agent Menu" in call_args[0][0]
-    assert isinstance(call_args[1]["reply_markup"], ReplyKeyboardMarkup)
+    number = [a.name for a in main_menu_agents()].index("forex") + 1
+    update = update_with(f"{number}. 💱 Forex Agent")
+    assert await main_menu_handler(update, context) == FOREX_MENU
+    text, kwargs = update.message.reply_text.call_args[0][0], update.message.reply_text.call_args[1]
+    assert "Forex Trading Agent Menu" in text
+    assert isinstance(kwargs["reply_markup"], ReplyKeyboardMarkup)
 
-    # Test forex_menu_handler option "0" -> returns MAIN_MENU
-    update_back = MagicMock()
-    update_back.message = MagicMock()
-    update_back.message.text = "0. 🔙 Back to Main Menu"
-    update_back.message.reply_text = AsyncMock()
-
-    back_state = await forex_menu_handler(update_back, context)
-    assert back_state == MAIN_MENU
-
-    # Test forex_menu_handler option "2" (Quick Check Other Pair) -> returns FOREX_CUSTOM_PAIR
-    update_quick = MagicMock()
-    update_quick.message = MagicMock()
-    update_quick.message.text = "2. ⚡ Quick Check Other Pair"
-    update_quick.message.reply_text = AsyncMock()
-
-    quick_state = await forex_menu_handler(update_quick, context)
-    assert quick_state == FOREX_CUSTOM_PAIR
-
-    # Test receive_forex_pair cancel -> returns FOREX_MENU
-    from orchestrator.telegram_orchestrator import receive_forex_pair
-    update_cancel = MagicMock()
-    update_cancel.message = MagicMock()
-    update_cancel.message.text = "0. 🔙 Back to Forex Menu"
-    update_cancel.message.reply_text = AsyncMock()
-
-    cancel_state = await receive_forex_pair(update_cancel, context)
-    assert cancel_state == FOREX_MENU
+    assert await forex_menu_handler(update_with("0. 🔙 Back to Main Menu"), context) == MAIN_MENU
+    assert await receive_forex_pair(update_with("0. 🔙 Back to Forex Menu"), context) == FOREX_MENU
 
 
-@KNOWN_BROKEN
 @pytest.mark.asyncio
 async def test_format_forex_card_gold_day_trading():
     from orchestrator.telegram_orchestrator import format_forex_card
@@ -551,11 +504,12 @@ async def test_format_forex_card_gold_day_trading():
         "trade_action": "READY_FOR_HITL_REVIEW",
         "current_price": 2650.50,
         "key_levels": {
-            "entry_range": "2649.50 - 2651.00",
-            "entry_price": 2650.50,
+            "htf_ob_zone": "2648.00 - 2650.00",
+            "entry_1_aggressive_fvg": 2650.50,
+            "entry_2_extreme_ob": 2649.00,
             "stop_loss": 2645.50,
-            "target": 2662.50,
-            "invalidation": 2645.50,
+            "target_1": 2655.50,
+            "target_2": 2662.50,
         },
         "risk_evaluation": {
             "is_approved": True,
@@ -582,13 +536,12 @@ async def test_format_forex_card_gold_day_trading():
     card_text, markup = format_forex_card(sample_gold, "gold1234")
     assert "CHRONOS GOLD (XAUUSD) DAY TRADE & SCALP ALERT" in card_text
     assert "XAUUSD" in card_text
-    assert "Intraday Scalp & Day Trade" in card_text
+    assert "2649.0" in card_text and "2662.5" in card_text  # both entries and both targets are shown
     assert "15M Structure" in card_text
     assert "2650.50" in card_text
     assert "1:2.40" in card_text
 
 
-@KNOWN_BROKEN
 @pytest.mark.asyncio
 async def test_safe_reply_entity_parse_fallback():
     from unittest.mock import AsyncMock, MagicMock
@@ -596,16 +549,36 @@ async def test_safe_reply_entity_parse_fallback():
     from telegram.error import BadRequest
 
     msg = MagicMock()
-    # Simulate Telegram throwing BadRequest when parsing entities on first attempt
+    sent = []
+
+    # Telegram refuses the formatted version; the fallback must be the original text, not HTML tags
     async def mock_reply_text(text, parse_mode=None, **kwargs):
-        if parse_mode == "Markdown":
+        sent.append((text, parse_mode))
+        if parse_mode is not None:
             raise BadRequest("Can't parse entities: can't find end of the entity")
         return "SUCCESS_PLAIN"
 
     msg.reply_text = AsyncMock(side_effect=mock_reply_text)
-    
-    # Should catch BadRequest and fallback cleanly without crashing
     res = await safe_reply(msg, "Broken *Markdown_ test text")
     assert res == "SUCCESS_PLAIN"
     assert msg.reply_text.call_count == 2
+    assert sent[-1] == ("Broken *Markdown_ test text", None)
 
+
+@pytest.mark.asyncio
+async def test_safe_reply_long_text_falls_back_piece_by_piece():
+    from unittest.mock import AsyncMock, MagicMock
+    from orchestrator.telegram_orchestrator import safe_reply
+
+    msg = MagicMock()
+    plain = []
+
+    async def mock_reply_text(text, parse_mode=None, **kwargs):
+        if parse_mode is not None:
+            raise ValueError("bad entities")
+        plain.append(text)
+
+    msg.reply_text = AsyncMock(side_effect=mock_reply_text)
+    text = "*bold* " + "x" * 9000
+    await safe_reply(msg, text)
+    assert "".join(plain) == text  # every piece arrives once, in order

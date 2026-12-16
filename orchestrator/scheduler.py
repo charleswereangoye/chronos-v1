@@ -105,8 +105,8 @@ class AutonomousScheduler:
 
         try:
             result = await forex_core.scan("XAUUSD", trigger="schedule")
-            # Only alert when a setup is ready for review, to prevent alert fatigue
-            if result.ready_for_review:
+            # Only alert for a setup ready for review that wasn't already shown recently
+            if result.ok and result.setup and forex_core.should_alert(result.setup):
                 # Imported here to avoid a circular import with the bot module
                 from orchestrator.telegram_orchestrator import _remember_setup, format_forex_card
 

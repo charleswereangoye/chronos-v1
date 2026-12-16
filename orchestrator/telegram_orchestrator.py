@@ -90,27 +90,23 @@ async def safe_reply(message_target, text, reply_markup=None, parse_mode="HTML",
 
     if not text or not target:
         return None
-        
-    if parse_mode == "HTML":
-        text = format_markdown_to_telegram_html(text)
-        
-    chunk_size = 4000
-    if len(text) > chunk_size:
-        chunks = [text[i:i+chunk_size] for i in range(0, len(text), chunk_size)]
-        for i, chunk in enumerate(chunks):
-            m_markup = reply_markup if i == len(chunks) - 1 else None
-            try:
-                await target.reply_text(chunk, parse_mode=parse_mode, reply_markup=m_markup, **kwargs)
-            except Exception as err:
-                logger.warning(f"Failed to send chunk with parse_mode={parse_mode}: {err}. Retrying without markdown.")
-                await target.reply_text(chunk, parse_mode=None, reply_markup=m_markup, **kwargs)
-        return None
 
-    try:
-        return await target.reply_text(text, parse_mode=parse_mode, reply_markup=reply_markup, **kwargs)
-    except Exception as err:
-        logger.warning(f"Failed to send markdown reply: {err}. Falling back to plain text.")
-        return await target.reply_text(text, parse_mode=None, reply_markup=reply_markup, **kwargs)
+    def formatted(chunk: str) -> str:
+        return format_markdown_to_telegram_html(chunk) if parse_mode == "HTML" else chunk
+
+    # Split the original text, then format each piece: if Telegram can't parse a piece,
+    # that same piece is sent as plain text, so nothing is lost or repeated.
+    chunk_size = 4000
+    chunks = [text[i:i+chunk_size] for i in range(0, len(text), chunk_size)]
+    result = None
+    for i, chunk in enumerate(chunks):
+        m_markup = reply_markup if i == len(chunks) - 1 else None
+        try:
+            result = await target.reply_text(formatted(chunk), parse_mode=parse_mode, reply_markup=m_markup, **kwargs)
+        except Exception as err:
+            logger.warning(f"Failed to send formatted reply ({parse_mode}): {err}. Sending it as plain text.")
+            result = await target.reply_text(chunk, parse_mode=None, reply_markup=m_markup, **kwargs)
+    return result if len(chunks) == 1 else None
 
 async def safe_reply_photo(message_target, photo, caption=None, reply_markup=None, parse_mode="HTML", **kwargs):
     if hasattr(message_target, "reply_photo"):
@@ -735,7 +731,7 @@ async def forex_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE)
                     t_utc = ev.time_utc[:16].replace("T", " ")
                     report_lines.append(f"• `{t_utc} UTC` | *{ev.country}* | {ev.title}")
             else:
-                report_lines.append("• _No imminent high-impact red-folder events detected in the next 2 hours._")
+                report_lines.append("• _No upcoming high-impact events on this week's calendar._")
 
             report_lines.append("━━━━━━━━━━━━━━━━━━━━━━━")
             await safe_reply(update.message, "\n".join(report_lines), reply_markup=reply_markup)
@@ -1882,9 +1878,9 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
             f"✅ *TRADE SETUP APPROVED & LOGGED TO JOURNAL*\n\n"
             f"• *Asset:* `{pair}`\n"
             f"• *Bias:* `{bias}`\n"
-            f"• *Entry Range:* `{levels.get('entry_range', levels.get('entry_price'))}`\n"
+            f"• *Entry 1 / Entry 2:* `{levels.get('entry_1_aggressive_fvg')}` / `{levels.get('entry_2_extreme_ob')}`\n"
             f"• *Stop Loss:* `{levels.get('stop_loss')}`\n"
-            f"• *Target:* `{levels.get('target')}`\n"
+            f"• *Target 1 / Target 2:* `{levels.get('target_1')}` / `{levels.get('target_2')}`\n"
             f"• *Risk:* `{risk.get('actual_risk_pct', 1.0):.2f}%` (${risk.get('actual_risk_dollars', 100.0):.2f})\n"
             f"• *Position Size:* `{risk.get('recommended_lots', 0.01):.2f} Lots`\n"
             f"• *Risk/Reward:* `1:{risk.get('risk_reward_ratio', 2.0):.2f}`\n\n"

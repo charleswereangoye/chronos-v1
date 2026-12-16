@@ -12,7 +12,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 from core import agents, drafts, runs
 from core.runs import Trigger
@@ -23,6 +23,8 @@ DEFAULT_PAIR = "XAUUSD"
 READY_FOR_REVIEW = "READY_FOR_HITL_REVIEW"
 # Intraday ideas go stale fast; after this the Approve button says it expired
 IDEA_TTL = timedelta(hours=2)
+# Calendar events released this many minutes ago still show on the shield
+RECENT_MINUTES = 15
 
 
 def account_balance() -> float:
@@ -98,6 +100,28 @@ def save_idea(setup: dict[str, Any]) -> str:
     return drafts.create("forex", "trade_idea", setup, ttl=IDEA_TTL).id
 
 
+def should_alert(setup: dict[str, Any]) -> bool:
+    """False if the same pair and direction was already shown in the last IDEA_TTL.
+
+    The scheduler scans every few minutes; without this the same setup would be
+    sent again on every scan.
+    """
+    if setup.get("trade_action") != READY_FOR_REVIEW:
+        return False
+    cutoff = datetime.now(UTC) - IDEA_TTL
+    for draft in drafts.list_by_kind("forex", "trade_idea", limit=50):
+        if datetime.fromisoformat(draft.created_at) < cutoff:
+            break  # newest first: the rest are older
+        shown = draft.payload
+        if (
+            shown.get("trade_action") == READY_FOR_REVIEW
+            and shown.get("pair") == setup.get("pair")
+            and shown.get("market_bias") == setup.get("market_bias")
+        ):
+            return False
+    return True
+
+
 def open_idea(idea_id: str) -> dict[str, Any] | None:
     """The setup behind a trade idea, or None if it was decided, dismissed or has expired."""
     draft = drafts.get_open(idea_id)
@@ -145,13 +169,18 @@ async def calendar_shield(pair: str = DEFAULT_PAIR, max_events: int = 5) -> Shie
         return ShieldReport(ok=False, error=res.error_message or "No data returned")
 
     data = res.data
+    # Upcoming (or released in the last few minutes) high-impact events, soonest first
+    upcoming = sorted(
+        (ev for ev in data.get("high_impact_events", []) if float(ev.get("minutes_until", 0)) >= -RECENT_MINUTES),
+        key=lambda ev: float(ev.get("minutes_until", 0)),
+    )
     events = [
         CalendarEvent(
             time_utc=str(ev.get("time_utc", "")),
             country=str(ev.get("country", "")),
             title=str(ev.get("title", "")),
         )
-        for ev in data.get("upcoming_high_impact", [])[:max_events]
+        for ev in upcoming[:max_events]
     ]
     return ShieldReport(
         ok=True,
