@@ -39,8 +39,8 @@ COPY --chown=chronos:chronos orchestrator ./orchestrator
 COPY --chown=chronos:chronos assets ./assets
 COPY --chown=chronos:chronos entrypoint.sh ./
 # Runtime state lives here; mount a volume over it to keep data between runs
-RUN mkdir -p agents/social_agent/state/output agents/job_seeking/state/output agents/general_chat/state \
-    && chown -R chronos:chronos agents
+RUN mkdir -p data agents/social_agent/state/output agents/job_seeking/state/output agents/general_chat/state \
+    && chown -R chronos:chronos agents data
 
 USER chronos
 CMD ["./entrypoint.sh"]

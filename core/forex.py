@@ -12,12 +12,17 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from core import agents
+from datetime import timedelta
+
+from core import agents, drafts, runs
+from core.runs import Trigger
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_PAIR = "XAUUSD"
 READY_FOR_REVIEW = "READY_FOR_HITL_REVIEW"
+# Intraday ideas go stale fast; after this the Approve button says it expired
+IDEA_TTL = timedelta(hours=2)
 
 
 def account_balance() -> float:
@@ -59,9 +64,22 @@ class ScanResult(BaseModel):
         return bool(self.ok and self.setup and self.setup.get("trade_action") == READY_FOR_REVIEW)
 
 
-async def scan(pair: str | None = DEFAULT_PAIR) -> ScanResult:
-    """Run the full forex pipeline for one pair. Never raises; failures come back as ok=False."""
+async def scan(pair: str | None = DEFAULT_PAIR, *, trigger: Trigger = "telegram") -> ScanResult:
+    """Run the full forex pipeline for one pair. Never raises; failures come back as ok=False.
+
+    Every scan is recorded as a run.
+    """
     pair = normalize_pair(pair)
+    async with runs.record("forex", "scan", trigger=trigger, input={"pair": pair}) as run:
+        result = await _scan(pair)
+        if result.ok:
+            run.output = {"trade_action": (result.setup or {}).get("trade_action")}
+        else:
+            run.fail(result.error or "scan failed")
+    return result
+
+
+async def _scan(pair: str) -> ScanResult:
     try:
         res = await agents.forex().run(
             {"pair": pair, "account_balance": account_balance(), "mode": scan_mode(pair)}
@@ -73,6 +91,32 @@ async def scan(pair: str | None = DEFAULT_PAIR) -> ScanResult:
     if res.is_success and res.data:
         return ScanResult(pair=pair, ok=True, setup=res.data)
     return ScanResult(pair=pair, ok=False, error=res.error_message or "No data returned")
+
+
+def save_idea(setup: dict[str, Any]) -> str:
+    """Store a scanned setup as a pending trade idea. Returns its ID for the card's buttons."""
+    return drafts.create("forex", "trade_idea", setup, ttl=IDEA_TTL).id
+
+
+def open_idea(idea_id: str) -> dict[str, Any] | None:
+    """The setup behind a trade idea, or None if it was decided, dismissed or has expired."""
+    draft = drafts.get_open(idea_id)
+    return draft.payload if draft else None
+
+
+def approve_idea(idea_id: str, via: str = "telegram") -> dict[str, Any] | None:
+    """Log the idea to the journal and mark it approved. None if it is no longer open."""
+    setup = open_idea(idea_id)
+    if setup is None:
+        return None
+    record_approved_setup(setup)
+    drafts.set_status(idea_id, "approved", via=via)
+    return setup
+
+
+def dismiss_idea(idea_id: str, via: str = "telegram") -> None:
+    if open_idea(idea_id) is not None:
+        drafts.set_status(idea_id, "rejected", via=via)
 
 
 class CalendarEvent(BaseModel):

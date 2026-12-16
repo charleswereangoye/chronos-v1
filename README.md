@@ -176,6 +176,10 @@ uv run python -m core.doctor
 
 **Adding your own agent:** each agent describes itself in `agents/<folder>/agent.toml` (name, title, order, the install groups, Python modules and `.env` keys it needs). A new folder with an `agent.toml` appears in the menu and in the doctor automatically; it opens in Telegram once it has an entry in `AGENT_ENTRIES` in the orchestrator. Until then it shows its description.
 
+### Data
+
+Drafts waiting for your approval, trade ideas and a record of every agent run are kept in a local SQLite database, `data/chronos.db` (git-ignored, readable only by you). They survive restarts: send `/drafts` to the bot to reopen a social draft you hadn't finished reviewing. Trade ideas expire after 2 hours. Set `CHRONOS_DATA_DIR` to keep the data elsewhere. Back it up by copying the `data/` folder.
+
 ### 5.4 Local Development Setup
 
 ```bash
