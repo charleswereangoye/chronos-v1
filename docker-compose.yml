@@ -11,6 +11,7 @@ services:
     volumes:
       # Live development mounts
       - ./agents:/app/agents
+      - ./core:/app/core
       - ./shared:/app/shared
       - ./orchestrator:/app/orchestrator
       - ./assets:/app/assets
