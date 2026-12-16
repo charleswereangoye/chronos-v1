@@ -106,6 +106,7 @@ async def test_job_radar_ranks_listings_with_the_model(monkeypatch):
 
     prompts = []
     monkeypatch.setattr(job_scraper, "generate_content_with_failover", lambda prompt_text: prompts.append(str(prompt_text)) or type("C", (), {"text": "matches"})())
-    assert await scraper.find_matches() == "matches"
+    reply = await scraper.find_matches()
+    assert reply.startswith("matches") and "kept 1 of 2 listings" in reply
     assert seen["fetch_remotive_jobs"] is False  # unfiltered: the model decides
     assert "Python Web Developer" in prompts[0] and "Office Manager" not in prompts[0]

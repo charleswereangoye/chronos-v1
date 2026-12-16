@@ -1,7 +1,7 @@
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, ClassVar
 
 import requests
 
@@ -28,6 +28,10 @@ HIGH_IMPACT_KEYWORDS = [
     "POWELL",
     "LAGARDE",
 ]
+
+
+class CalendarUnavailable(Exception):
+    """The news calendar couldn't be read, and no recent copy exists."""
 
 
 @dataclass
@@ -70,56 +74,68 @@ class CalendarMonitor(BaseAgent):
     def __init__(self, name: str = "CalendarMonitor"):
         super().__init__(name=name)
 
-    def fetch_economic_calendar(
-        self, custom_url: str | None = None
-    ) -> list[EconomicEvent]:
-        """Ingests economic calendar events from ForexFactory/FairEconomy public feeds.
+    # The feed covers the whole week and rate-limits frequent readers (HTTP 429), so one
+    # copy is shared by every scan and briefing and fetched again at most once an hour.
+    CACHE_SECONDS = 3600
+    STALE_LIMIT_SECONDS = 3 * 24 * 3600  # an older copy is too old to trust
+    _cache: ClassVar[dict[str, tuple[float, list[EconomicEvent]]]] = {}
 
-        Gracefully degrades to offline synthetic calendar if network is unreachable.
+    def fetch_economic_calendar(self, custom_url: str | None = None) -> list[EconomicEvent]:
+        """This week's economic calendar (ForexFactory / FairEconomy public feed).
+
+        Raises CalendarUnavailable when the feed can't be read and there's no recent
+        copy: "no events" must never stand in for "unknown".
         """
-        events: list[EconomicEvent] = []
+        import time
+
         target_url = custom_url or self.FF_JSON_URL
-        headers = {
-            "User-Agent": "ChronosQuantEngine/1.0 (Public Financial Research)",
-            "Accept": "application/json",
-        }
-
+        cached = self._cache.get(target_url)
+        if cached and time.monotonic() - cached[0] < self.CACHE_SECONDS:
+            return cached[1]
         try:
-            resp = requests.get(target_url, headers=headers, timeout=8.0)
-            if resp.status_code == 200:
-                raw_data = resp.json()
-                for item in raw_data:
-                    raw_date = item.get("date", "")
-                    if not raw_date:
-                        continue
-                    try:
-                        event_dt = datetime.fromisoformat(raw_date)
-                        if event_dt.tzinfo is None:
-                            event_dt = event_dt.replace(tzinfo=timezone.utc)
-                        else:
-                            event_dt = event_dt.astimezone(timezone.utc)
-                    except ValueError:
-                        continue
+            events = self._download(target_url)
+        except CalendarUnavailable:
+            if cached and time.monotonic() - cached[0] < self.STALE_LIMIT_SECONDS:
+                self.logger.warning("Calendar feed unavailable; using the copy from earlier.")
+                return cached[1]
+            raise
+        self._cache[target_url] = (time.monotonic(), events)
+        return events
 
-                    events.append(
-                        EconomicEvent(
-                            title=item.get("title", "Economic Event").strip(),
-                            country=item.get("country", "").strip().upper(),
-                            impact=item.get("impact", "Low").strip(),
-                            time_utc=event_dt,
-                            forecast=str(item.get("forecast", "")).strip(),
-                            previous=str(item.get("previous", "")).strip(),
-                            url=item.get("url", ""),
-                        )
-                    )
-                return events
-            else:
-                self.logger.warning(
-                    f"Calendar endpoint returned HTTP {resp.status_code}"
+    def _download(self, url: str) -> list[EconomicEvent]:
+        headers = {"User-Agent": "ChronosQuantEngine/1.0 (Public Financial Research)", "Accept": "application/json"}
+        try:
+            resp = requests.get(url, headers=headers, timeout=8.0)
+        except requests.RequestException as e:
+            raise CalendarUnavailable(f"the news calendar couldn't be reached ({type(e).__name__})") from e
+        if resp.status_code != 200:
+            reason = " (rate limited: too many requests)" if resp.status_code == 429 else ""
+            raise CalendarUnavailable(f"the news calendar returned HTTP {resp.status_code}{reason}")
+        try:
+            raw_data = resp.json()
+        except ValueError as e:
+            raise CalendarUnavailable("the news calendar sent an unreadable answer") from e
+        events: list[EconomicEvent] = []
+        for item in raw_data:
+            raw_date = item.get("date", "")
+            if not raw_date:
+                continue
+            try:
+                event_dt = datetime.fromisoformat(raw_date)
+                event_dt = event_dt.replace(tzinfo=timezone.utc) if event_dt.tzinfo is None else event_dt.astimezone(timezone.utc)
+            except ValueError:
+                continue
+            events.append(
+                EconomicEvent(
+                    title=item.get("title", "Economic Event").strip(),
+                    country=item.get("country", "").strip().upper(),
+                    impact=item.get("impact", "Low").strip(),
+                    time_utc=event_dt,
+                    forecast=str(item.get("forecast", "")).strip(),
+                    previous=str(item.get("previous", "")).strip(),
+                    url=item.get("url", ""),
                 )
-        except Exception as e:  # noqa: BLE001
-            self.logger.warning(f"Error fetching calendar from {target_url}: {e}")
-
+            )
         return events
 
     def is_high_impact(self, event: EconomicEvent) -> bool:
@@ -240,7 +256,16 @@ class CalendarMonitor(BaseAgent):
                 for e in injected_events
             ]
         else:
-            events = self.fetch_economic_calendar()
+            try:
+                events = self.fetch_economic_calendar()
+            except CalendarUnavailable as e:
+                # Unknown is not the same as clear: say so, and let the callers decide
+                self.logger.warning(f"News calendar unavailable: {e}")
+                return AgentResult(
+                    status=AgentStatus.SUCCESS,
+                    data={"pair": pair, "calendar_ok": False, "calendar_error": str(e), "defensive_hold": False,
+                          "hold_reason": None, "trigger_event": None, "high_impact_events": []},
+                )
 
         eval_result = self.evaluate_defensive_hold(
             events=events,
@@ -253,6 +278,7 @@ class CalendarMonitor(BaseAgent):
             status=AgentStatus.SUCCESS,
             data={
                 "pair": pair,
+                "calendar_ok": True,
                 "defensive_hold": eval_result["defensive_hold"],
                 "hold_reason": eval_result["hold_reason"],
                 "trigger_event": eval_result["trigger_event"],

@@ -318,17 +318,21 @@ def evaluate(inst: Instrument, candles: dict[str, list[Candle]], cfg: StrategyCo
     filled_2 = entry_2 is not None and reached(entry_2, against=True)
     status: Status = "entries_filled" if filled_2 else ("entry_1_filled" if filled_1 else "waiting")
 
+    # Every price is rounded to the symbol's decimals: the card and the LLM's facts
+    # must show 44219.71, not the feed's raw 44219.7109375
+    if zone:
+        zone = {**zone, "bottom": r(zone["bottom"]), "top": r(zone["top"])}
     evidence: dict[str, Any] = {
         "strategy": cfg.name,
         "bias_timeframe": tf.bias,
         "entry_timeframe": tf.entry,
-        "choch": {"time": _when(entry, choch.index), "level": choch.level},
-        "sweep": {"time": _when(entry, sweep.index), "level": sweep.level} if sweep else None,
-        "extreme": extreme,
-        "gap": {"top": gap.top, "bottom": gap.bottom, "time": _when(entry, gap.index)} if gap else None,
-        "block": {"top": block.top, "bottom": block.bottom, "time": _when(entry, block.index)} if block else None,
+        "choch": {"time": _when(entry, choch.index), "level": r(choch.level)},
+        "sweep": {"time": _when(entry, sweep.index), "level": r(sweep.level)} if sweep else None,
+        "extreme": r(extreme),
+        "gap": {"top": r(gap.top), "bottom": r(gap.bottom), "time": _when(entry, gap.index)} if gap else None,
+        "block": {"top": r(block.top), "bottom": r(block.bottom), "time": _when(entry, block.index)} if block else None,
         "zone": zone,
         "target_2_from": f"{source} swing",
-        "price": entry[now].close,
+        "price": r(entry[now].close),
     }
     return Setup(inst.symbol, bias, entry_1, entry_2, stop, target_1, target_2, round(final_rr, 2), status, evidence)

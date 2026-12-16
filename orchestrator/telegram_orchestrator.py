@@ -52,33 +52,43 @@ async def safe_edit_message_text(query, text, reply_markup=None, parse_mode="Mar
 
 
 def format_markdown_to_telegram_html(text: str) -> str:
-    """Converts Markdown to strict Telegram-compatible HTML."""
+    """Converts Markdown to strict Telegram-compatible HTML.
+
+    Code spans are protected first, so `READY_FOR_HITL_REVIEW` keeps its underscores,
+    and _italic_ only counts at word boundaries, so /check_market isn't split.
+    """
     if not text:
         return text
     # 1. Escape HTML characters to prevent Telegram parsing crashes
     text = text.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
-    
-    # 2. Convert markdown headers (# Header) to Bold Uppercase
+
+    # 2. Set code spans aside: nothing inside them is formatting
+    codes: list[str] = []
+
+    def keep_code(match):
+        codes.append(match.group(1))
+        return f"\x00{len(codes) - 1}\x00"
+    text = re.sub(r'`([^`\n]+?)`', keep_code, text)
+
+    # 3. Convert markdown headers (# Header) to Bold Uppercase
     def header_replacer(match):
         return f"<b>{match.group(1).upper()}</b>"
     text = re.sub(r'^#+\s+(.*)$', header_replacer, text, flags=re.MULTILINE)
-    
-    # 3. Convert **bold** to <b>bold</b>
+
+    # 4. Convert **bold** to <b>bold</b>
     text = re.sub(r'\*\*(.*?)\*\*', r'<b>\1</b>', text)
-    
-    # 4. Convert legacy *bold* to <b>bold</b> (to support orchestrator formatting)
-    text = re.sub(r'\*([^\*]+?)\*', r'<b>\1</b>', text)
-    
-    # 5. Convert list items (* or -) to bullet points (•)
+
+    # 5. Convert legacy *bold* to <b>bold</b> (to support orchestrator formatting)
+    text = re.sub(r'\*([^\*\n]+?)\*', r'<b>\1</b>', text)
+
+    # 6. Convert list items (* or -) to bullet points (•)
     text = re.sub(r'^\s*[\*\-]\s+', '• ', text, flags=re.MULTILINE)
-    
-    # 6. Convert remaining _italic_ to <i>italic</i>
-    text = re.sub(r'_(.*?)_', r'<i>\1</i>', text)
-    
-    # 7. Convert `code` to <code>code</code>
-    text = re.sub(r'`(.*?)`', r'<code>\1</code>', text)
-    
-    return text
+
+    # 7. _italic_ only at word boundaries (never inside snake_case words)
+    text = re.sub(r'(?<![\w\x00])_(?!\s)(.+?)(?<!\s)_(?![\w\x00])', r'<i>\1</i>', text, flags=re.DOTALL)
+
+    # 8. Put the code spans back
+    return re.sub(r'\x00(\d+)\x00', lambda m: f"<code>{codes[int(m.group(1))]}</code>", text)
 
 async def safe_reply(message_target, text, reply_markup=None, parse_mode="HTML", **kwargs):
     if hasattr(message_target, "reply_text"):
@@ -679,6 +689,9 @@ def format_markets_card(setup: dict, setup_id: str) -> tuple[str, InlineKeyboard
     ]
     if setup.get("defensive_hold"):
         lines += ["", "⚠️ *DEFENSIVE HOLD ACTIVE*", _clean(setup.get("hold_reason", ""))]
+    if setup.get("calendar_ok") is False:
+        lines += ["", f"⚠️ *News calendar unavailable* ({_clean(setup.get('calendar_error') or 'unknown error')}): "
+                      "check upcoming high-impact news yourself before trading."]
 
     if levels.get("entry_1_aggressive_fvg") is not None:
         lots = risk.get("lots_per_entry") or []
@@ -740,13 +753,12 @@ def format_markets_card(setup: dict, setup_id: str) -> tuple[str, InlineKeyboard
         lines += ["", f"💡 *Institutional Thesis*{by}:", _clean(setup.get("thesis", ""))]
     lines += ["━━━━━━━━━━━━━━━━━━━━━━━", "_Human-In-The-Loop (HITL) Review Required. Analysis, not advice: Chronos never places trades._"]
 
-    keyboard = [
-        [
-            InlineKeyboardButton("✅ Approve / Log Setup", callback_data=f"markets_approve_{setup_id}"),
-            InlineKeyboardButton("🔄 Refresh", callback_data=f"markets_refresh_{pair}"),
-        ],
-        [InlineKeyboardButton("❌ Dismiss", callback_data=f"markets_dismiss_{setup_id}")],
-    ]
+    refresh = InlineKeyboardButton("🔄 Refresh", callback_data=f"markets_refresh_{pair}")
+    dismiss = InlineKeyboardButton("❌ Dismiss", callback_data=f"markets_dismiss_{setup_id}")
+    if levels.get("entry_1_aggressive_fvg") is not None:
+        keyboard = [[InlineKeyboardButton("✅ Approve / Log Setup", callback_data=f"markets_approve_{setup_id}"), refresh], [dismiss]]
+    else:  # nothing to approve: no setup, or no data
+        keyboard = [[refresh, dismiss]]
     return "\n".join(lines), InlineKeyboardMarkup(keyboard)
 
 
