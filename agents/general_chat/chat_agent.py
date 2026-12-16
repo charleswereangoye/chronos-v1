@@ -10,6 +10,8 @@ from core.prompts import render
 
 logger = logging.getLogger("ChatAgent")
 
+AUDIO = (".ogg", ".mp3", ".wav", ".m4a")
+
 MIME_TYPES = {
     ".ogg": "audio/ogg",
     ".mp3": "audio/mp3",
@@ -80,7 +82,25 @@ class ChatAgent:
         """Answer a message. If it asks for one of the read-only actions (agents/general_chat/tools.py),
         run it and reply with its own output; otherwise chat. Blocking work runs in a worker thread."""
         from agents.general_chat import tools
+        from core import voice
 
+        spoken = None
+        if media_path and media_path.lower().endswith(AUDIO) and not message and voice.available():
+            # Transcribed here: the audio never leaves the machine, and the words are
+            # handled like a typed message (so actions work by voice too)
+            try:
+                spoken = await asyncio.to_thread(voice.transcribe, media_path)
+            except Exception as e:
+                logger.warning(f"Local transcription failed, sending the audio to the LLM: {e}")
+            if spoken is not None:
+                if not spoken:
+                    return "🎙️ I couldn't hear any words in that voice note."
+                message, media_path = spoken, None
+
+        reply = await self._answer(user_id, message, media_path, persona, tools)
+        return f"🎙️ You said: {spoken}\n\n{reply}" if spoken else reply
+
+    async def _answer(self, user_id, message, media_path, persona, tools) -> str:
         if message and not media_path and tools.maybe_action(message):
             choice = await asyncio.to_thread(tools.route, message)
             if choice.tool != "none":
@@ -117,18 +137,34 @@ class ChatAgent:
 
         is_audio = bool(media) and media[0].kind == "audio"
         prompt = message or (render("chat.voice_note") if is_audio else "")
+        seen_text = ""
+        if media and media[0].kind == "image":
+            from core import ocr
+
+            if ocr.available():
+                try:
+                    seen_text = ocr.read_text(media_path)
+                except Exception as e:
+                    logger.warning(f"OCR failed: {e}")
+            if seen_text:
+                prompt = (prompt + "\n\n" if prompt else "") + f"Text found in the image (OCR):\n{seen_text}"
         if not prompt and not media:
             return "No valid input provided."
 
         try:
-            completion = llm.generate(
-                prompt,
-                task="chat.chat_agent",
-                system=self.chat_settings.persona(persona),
-                temperature=0.7,
-                history=history,
-                media=media,
-            )
+            try:
+                completion = llm.generate(
+                    prompt, task="chat.chat_agent", system=self.chat_settings.persona(persona),
+                    temperature=0.7, history=history, media=media,
+                )
+            except llm.NoProvider:
+                if not (seen_text and media and media[0].kind == "image"):
+                    raise
+                # No available provider reads images: the text OCR found is enough to answer
+                completion = llm.generate(
+                    prompt, task="chat.chat_agent", system=self.chat_settings.persona(persona),
+                    temperature=0.7, history=history,
+                )
         except llm.LLMError as e:
             logger.error(f"Chat generation failed: {e}")
             return f"❌ AI encountered an error: {e}"

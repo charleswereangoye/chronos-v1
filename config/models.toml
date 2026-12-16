@@ -51,3 +51,34 @@ path = "tokenizer.json"
 save_as = "tokenizer.json"
 size = 711661
 git_sha1 = "c17ed520ed8438736732a54957a69306b8822215"
+
+[[model]]
+name = "voice_notes"
+task = "Transcribes voice notes on your machine (Whisper tiny, CTranslate2), so audio isn't sent to an LLM"
+license = "MIT"
+source = "https://huggingface.co/Systran/faster-whisper-tiny"
+revision = "d90ca5fe260221311c53c58e660288d3deb8d356"
+
+[[model.files]]
+path = "model.bin"
+save_as = "model.bin"
+size = 75538270
+sha256 = "dcb76c6586fc06cbdac6dd21f14cfd129cc4cdd9dce19bf4ffa62e59cbe6e6d1"
+
+[[model.files]]
+path = "config.json"
+save_as = "config.json"
+size = 2249
+git_sha1 = "3baa18e2b321a2f489614607852a729fcd516480"
+
+[[model.files]]
+path = "tokenizer.json"
+save_as = "tokenizer.json"
+size = 2203239
+git_sha1 = "7818adb6de9fa3064d3ff81226fdd675be1f6344"
+
+[[model.files]]
+path = "vocabulary.txt"
+save_as = "vocabulary.txt"
+size = 459861
+git_sha1 = "c9074644d9d1205686f16d411564729461324b75"
