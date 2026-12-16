@@ -197,8 +197,40 @@ def agent_for_choice(text: str):
 forex_menu_keyboard = [
     ["1. 🥇 Analyze Gold (XAUUSD) — Intraday / Day Trade"],
     ["2. 🛡️ Macro News & Calendar Shield"],
+    ["3. 📒 Trade Journal"],
     ["0. 🔙 Back to Main Menu"],
 ]
+
+
+def format_journal(summary) -> str:
+    """The /journal message: how the strategy's ideas played out."""
+    lines = ["📒 *TRADE JOURNAL* (last 100 ideas)", "━━━━━━━━━━━━━━━━━━━━━━━"]
+    if not summary.ideas:
+        lines.append("No ideas yet. Setups shown as ready are recorded here, with what happened after.")
+        return "\n".join(lines)
+    win_rate = f"{summary.win_rate}%" if summary.win_rate is not None else "n/a"
+    lines += [
+        f"*Ideas:* {summary.ideas} | *Traded (entries filled):* {summary.trades} | *Open:* {summary.open}",
+        f"*Wins:* {summary.wins} | *Losses:* {summary.losses} | *Break-even:* {summary.breakeven} | *Expired or missed:* {summary.expired_or_missed}",
+        f"*Win rate:* {win_rate} | *Total:* `{summary.total_r:+.2f}R`",
+        f"*Your approved trades:* {summary.approved_trades}, `{summary.approved_r:+.2f}R`",
+        "",
+        "*Latest:*",
+    ]
+    for r in summary.recent:
+        mark = "✅" if r["approved"] else "·"
+        lines.append(f"{mark} `{r['symbol']}` {r['direction']} → *{r['outcome'].replace('_', ' ')}* `{r['r']:+.2f}R`")
+    lines += ["", "_1R is the full planned risk. Outcomes are replayed from 5m candles; inside a candle the stop counts first._"]
+    return "\n".join(lines)
+
+
+async def journal_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """/journal: the trade journal."""
+    try:
+        forex_core.update_journal()
+    except Exception as e:  # show what we have even if the price source is down
+        logger.warning(f"Journal update failed: {e}")
+    await safe_reply(update.message, format_journal(forex_core.journal_summary()), parse_mode="Markdown")
 
 job_seeking_menu_keyboard = [
     ["1. 🎨 Tailor CV & Cover Letter (from URL)"],
@@ -726,6 +758,11 @@ async def forex_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE)
 
     elif text.startswith("1") or "gold" in text.lower() or "xau" in text.lower():
         return await run_forex_analysis(update, context, "XAUUSD")
+
+    elif text.startswith("3") or "journal" in text.lower():
+        await journal_command(update, context)
+        await safe_reply(update.message, "Choose another action:", reply_markup=ReplyKeyboardMarkup(forex_menu_keyboard, resize_keyboard=True))
+        return FOREX_MENU
 
     elif text.startswith("2") or "calendar" in text.lower() or "shield" in text.lower():
         await safe_reply(
@@ -1977,6 +2014,7 @@ def main():
             CommandHandler("clip", clip_command_start),
             CommandHandler("tailor_cv", tailor_cv_command),
             CommandHandler("check_market", check_market_command),
+            CommandHandler("journal", journal_command),
             CommandHandler("drafts", drafts_command),
         ],
         states={
@@ -2073,6 +2111,7 @@ def main():
             CommandHandler("start", start),
             CommandHandler("tailor_cv", tailor_cv_command),
             CommandHandler("check_market", check_market_command),
+            CommandHandler("journal", journal_command),
             CommandHandler("drafts", drafts_command),
         ],
         allow_reentry=True,
@@ -2081,6 +2120,7 @@ def main():
     # group=-1 runs first; it stops every update that isn't from the owner.
     application.add_handler(TypeHandler(Update, owner_only_gate), group=-1)
     application.add_handler(CommandHandler("check_market", check_market_command))
+    application.add_handler(CommandHandler("journal", journal_command))
     application.add_handler(CallbackQueryHandler(handle_callback_query))
     application.add_handler(conv_handler)
 

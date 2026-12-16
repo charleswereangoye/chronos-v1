@@ -78,6 +78,28 @@ MIGRATIONS: list[str] = [
     ALTER TABLE llm_calls ADD COLUMN prompt_version INTEGER;
     CREATE INDEX llm_calls_by_prompt ON llm_calls (prompt_id, prompt_version);
     """,
+    # 4: the trade journal: every setup shown as ready, and what happened after
+    """
+    CREATE TABLE journal (
+        id          TEXT PRIMARY KEY,   -- the trade idea's draft id
+        symbol      TEXT NOT NULL,
+        direction   TEXT NOT NULL,
+        strategy    TEXT,
+        entry_1     REAL NOT NULL,
+        entry_2     REAL,
+        stop        REAL NOT NULL,
+        target_1    REAL NOT NULL,
+        target_2    REAL NOT NULL,
+        shown_at    INTEGER NOT NULL,   -- UTC seconds
+        expires_at  INTEGER NOT NULL,
+        approved    INTEGER NOT NULL DEFAULT 0,  -- the owner took it
+        outcome     TEXT NOT NULL DEFAULT 'open',
+        r           REAL NOT NULL DEFAULT 0,
+        filled      TEXT NOT NULL DEFAULT '[]',
+        closed_at   INTEGER
+    );
+    CREATE INDEX journal_by_outcome ON journal (outcome, shown_at);
+    """,
 ]
 
 _migrated: set[Path] = set()

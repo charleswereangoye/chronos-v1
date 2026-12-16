@@ -109,6 +109,14 @@ class AutonomousScheduler:
         now = now or datetime.now(timezone.utc)
         if not schedule.is_open(now):
             return
+        try:
+            forex_core.update_journal()  # outcomes of earlier ideas (uses the cached 5m candles)
+        except Exception as e:
+            logger.error(f"Journal update failed: {e}")
+        paused = forex_core.circuit_breaker(now)
+        if paused:
+            logger.info(f"Market scanner paused: {paused}")
+            return
 
         for symbol in schedule.symbols:
             try:
