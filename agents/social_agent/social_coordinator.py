@@ -13,7 +13,6 @@ from agents.social_agent.community_agent import CommunityAgent
 from agents.social_agent.monitor_agent import MonitorAgent
 from agents.social_agent.news_agent import NewsAgent
 from agents.social_agent.serious_agent import SeriousAgent
-from agents.social_agent.content_router import ContentRouter
 from agents.social_agent.video_meme_agent import VideoMemeAgent
 from agents.social_agent.vision_agent import VisionAgent
 
@@ -31,7 +30,6 @@ class SocialAgentCoordinator:
         self.monitor = MonitorAgent()
         self.news_agent = NewsAgent()
         self.serious_agent = SeriousAgent()
-        self.router = ContentRouter()
         self.video_agent = VideoMemeAgent()
         self.vision = VisionAgent()
         self.memory = MemoryManager()
@@ -57,14 +55,18 @@ class SocialAgentCoordinator:
         
         content = None
         feedback = None
+        critic = "rejected"
         for attempt in range(3):
             content = self.creator.generate_unique_quote(persona_profile, critic_feedback=feedback)
             evaluation = self.critic.evaluate_content(content, persona_profile)
             if evaluation.get("pass"):
+                critic = "passed"
                 break
-            else:
-                feedback = evaluation.get("feedback", "General failure. Try again.")
-                logger.info(f"Critic rejected content. Retrying... (Attempt {attempt+1}/3)")
+            if evaluation.get("unavailable"):
+                critic = "unavailable"  # don't loop on an outage; flag the draft instead
+                break
+            feedback = evaluation.get("feedback") or "General failure. Try again."
+            logger.info(f"Critic rejected content. Retrying... (Attempt {attempt+1}/3)")
         
         quote = content.get("image_quote", "")
         x_post_text = content.get("x_post_text", quote)
@@ -75,7 +77,10 @@ class SocialAgentCoordinator:
             "quote": quote,
             "x_post_text": x_post_text,
             "caption": caption,
-            "persona_profile": persona_profile
+            "persona_profile": persona_profile,
+            # passed | rejected (3 tries, last attempt kept) | unavailable (critic couldn't run)
+            "critic": critic,
+            "critic_feedback": feedback or "",
         }
 
     async def generate_news_draft(self):

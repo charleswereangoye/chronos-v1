@@ -5,6 +5,25 @@ from shared.llm import generate_json_with_failover
 
 logger = get_logger("StrategistAgent")
 
+# The comedic styles the Strategist picks from. Analytics scores these same names,
+# and higher-scoring styles are picked more often (A/B testing).
+MEME_ARCHETYPES = [
+    "SARCASTIC_REALIST",    # Sharp, witty, roasting retail mistakes with comedy
+    "EXHAUSTED_DAYTRADER",  # Sleep-deprived, coffee-fueled, staring at sideways candles
+    "CHART_ADDICT",         # Drawing 40 Fibonacci lines and checking TradingView on dates
+    "WICK_VICTIM",          # The tragic comedy of moving SL to breakeven and getting wicked
+    "GOLD_DEGEN",           # The adrenaline and panic of trading XAUUSD 50-pip candles
+]
+DEFAULT_SCORE = 50
+
+
+def choose_archetype(scores: dict | None, last_used: str | None) -> str:
+    """Weighted random pick: better-scoring styles come up more, the last one is skipped."""
+    scores = scores or {}
+    options = [a for a in MEME_ARCHETYPES if a != last_used] or MEME_ARCHETYPES
+    weights = [max(1, int(scores.get(a, DEFAULT_SCORE))) for a in options]
+    return random.choices(options, weights=weights, k=1)[0]
+
 class StrategistAgent:
     def __init__(self):
         self.memory = MemoryManager()
@@ -15,17 +34,9 @@ class StrategistAgent:
         history = self.memory.load_history()
         last_filter = history.get("last_emotional_filter", "None")
         
-        meme_archetypes = [
-            "SARCASTIC_REALIST",    # Sharp, witty, roasting retail mistakes with comedy
-            "EXHAUSTED_DAYTRADER",  # Sleep-deprived, coffee-fueled, staring at sideways candles
-            "CHART_ADDICT",        # Drawing 40 Fibonacci lines and checking TradingView on dates
-            "WICK_VICTIM",         # The tragic comedy of moving SL to breakeven and getting wicked
-            "GOLD_DEGEN"           # The adrenaline and panic of trading XAUUSD 50-pip candles
-        ]
-        
-        available = [a for a in meme_archetypes if a != last_filter]
-        chosen_archetype = random.choice(available if available else meme_archetypes)
-        
+        scores = (analytics_data or {}).get("format_scores", {})
+        chosen_archetype = choose_archetype(scores, last_filter)
+
         meme_formats = [
             "POV_MEME",             # "POV: You finally closed your losing trade..."
             "INTERNAL_MONOLOGUE",   # "Me analyzing 4H timeframe vs Me entering on 15s chart"
@@ -62,7 +73,7 @@ Output ONLY valid JSON.
         }
 
         try:
-            return generate_json_with_failover(
+            strategy = generate_json_with_failover(
                 prompt_text=prompt,
                 max_attempts=2,
                 default_fallback=fallback
@@ -70,3 +81,7 @@ Output ONLY valid JSON.
         except Exception as e:
             logger.error(f"Failed to generate meme strategy: {e}")
             return fallback
+        if not isinstance(strategy, dict):
+            return fallback
+        # The style and format are chosen in code (for A/B scoring), not by the LLM
+        return {**fallback, **strategy, "emotional_filter": chosen_archetype, "post_format": chosen_format}

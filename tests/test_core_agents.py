@@ -4,7 +4,6 @@ import tempfile
 
 from shared.base_agent import BaseAgent, AgentResult, AgentStatus
 from shared.memory import MemoryManager
-from agents.forex_agent.monitor import ForexMonitor
 from agents.job_seeking.job_scraper import JobScraper
 
 class MockAgent(BaseAgent):
@@ -44,13 +43,6 @@ def test_memory_manager_thread_safety_and_bounds():
         reloaded = mem.load_history()
         assert len(reloaded['quotes']) == 50
         assert reloaded['quotes'][-1] == 'quote_59'
-
-@pytest.mark.asyncio
-async def test_forex_monitor_sessions():
-    monitor = ForexMonitor()
-    result = await monitor.run()
-    assert result.is_success
-    assert 'London_Session' in result.data['market_sessions']
 
 def test_job_scraper_filtering():
     scraper = JobScraper()

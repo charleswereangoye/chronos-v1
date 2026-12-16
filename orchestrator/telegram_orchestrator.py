@@ -154,7 +154,6 @@ TEXT_QUOTE = 4
 TEXT_CAPTION = 5
 PHOTO_FILE = 6
 PHOTO_CAPTION = 7
-SETTINGS_MENU = 8
 REVIEW_POST = 9
 EDIT_QUOTE = 10
 EDIT_X_POST = 11
@@ -203,13 +202,6 @@ forex_menu_keyboard = [
     ["1. 🥇 Analyze Gold (XAUUSD) — Intraday / Day Trade"],
     ["2. 🛡️ Macro News & Calendar Shield"],
     ["0. 🔙 Back to Main Menu"],
-]
-
-quick_pairs_keyboard = [
-    ["EURUSD", "GBPUSD"],
-    ["USDJPY", "BTCUSD"],
-    ["AUDUSD", "USDCAD"],
-    ["0. 🔙 Back to Forex Menu"],
 ]
 
 job_seeking_menu_keyboard = [
@@ -528,17 +520,12 @@ async def execute_original_source_search(update, context):
             
             await (await asyncio.create_subprocess_exec(*cmd_clip, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)).wait()
             
-            # Automatically build the agent's brain by saving to templates directory
-            import re
-            import shutil
-            from shared.config import TEMPLATES_DIR
-            
-            os.makedirs(TEMPLATES_DIR, exist_ok=True)
-            slugified_name = re.sub(r'[^a-z0-9_]', '', search_query.lower().replace(' ', '_'))[:30]
-            template_path = os.path.join(TEMPLATES_DIR, f"{slugified_name}_{file_id}.mp4")
-            shutil.copy2(final_output_path, template_path)
-            
-            await safe_reply(f"✅ Successfully downloaded and perfectly synced!\n\n🧠 Saved to Agent Memory as: `{os.path.basename(template_path)}`")
+            # Save to the media library, where the reel maker picks its templates
+            from core.media import save_template
+
+            template_path = str(save_template(final_output_path, search_query))
+
+            await safe_reply(f"✅ Successfully downloaded and perfectly synced!\n\n🧠 Saved to the media library as: `{os.path.basename(template_path)}`. The reel maker can now use it.")
             
             try:
                 with open(final_output_path, 'rb') as video_file:
@@ -981,6 +968,7 @@ async def social_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
             draft = await agents.social().generate_persona_draft()
             context.user_data["draft"] = social_core.save(draft, replaces=context.user_data.get("draft"))
             msg = f"📝 *PERSONA DRAFT GENERATED*\n\n*Image Quote:*\n{draft['quote']}\n\n*X Post:*\n{draft['x_post_text']}\n\n*Meta Caption:*\n{draft['caption']}"
+            msg += _critic_note(draft)
             reply_markup = ReplyKeyboardMarkup(
                 review_keyboard, resize_keyboard=True, one_time_keyboard=False
             )
@@ -1000,6 +988,7 @@ async def social_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
             if draft:
                 context.user_data["draft"] = social_core.save(draft, replaces=context.user_data.get("draft"))
                 msg = f"🚨 *BREAKING NEWS DRAFT GENERATED!*\n\n*Image Quote:*\n{draft['quote']}\n\n*X Post:*\n{draft['x_post_text']}\n\n*Meta Caption:*\n{draft['caption']}"
+                msg += _critic_note(draft)
                 reply_markup = ReplyKeyboardMarkup(
                     review_keyboard, resize_keyboard=True, one_time_keyboard=False
                 )
@@ -1147,6 +1136,17 @@ async def drafts_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     reply_markup = ReplyKeyboardMarkup(review_keyboard, resize_keyboard=True, one_time_keyboard=False)
     await safe_reply(update.message, msg, reply_markup=reply_markup)
     return REVIEW_POST
+
+
+def _critic_note(draft: dict) -> str:
+    """A warning line when the Critic didn't approve a persona draft."""
+    verdict = draft.get("critic")
+    if verdict == "unavailable":
+        return "\n\n⚠️ _The Critic couldn't review this draft. Check it carefully before approving._"
+    if verdict == "rejected":
+        reason = draft.get("critic_feedback") or "no reason given"
+        return f"\n\n⚠️ _The Critic rejected all 3 attempts. Last feedback: {reason}_"
+    return ""
 
 
 # --- DRAFT REVIEW LOGIC ---
@@ -1821,62 +1821,7 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
     await query.answer()
     data = query.data
     
-    if data == "auto_publish_social":
-        draft = context.bot_data.get("last_auto_draft")
-        if not draft:
-            await query.edit_message_text("⚠️ Draft expired or not found. Please generate a new one from the menu.")
-            return
-            
-        await query.edit_message_text("⏳ Rendering graphic and publishing to X and Meta...")
-        try:
-            image_path = await agents.social().publisher.render_tweet_image(
-                draft["quote"], filename="auto_daily_quote.png"
-            )
-            x_res = await agents.social().publisher.post_to_x_stealth(
-                draft["x_post_text"], image_path=image_path
-            )
-            meta_res = await asyncio.to_thread(agents.social().publisher.post_to_meta, caption=draft["caption"], image_path=image_path
-            )
-            await query.edit_message_text(
-                f"✅ <b>Published Successfully!</b>\n\n"
-                f"• X (Twitter): {'✅ Live' if x_res else '⚠️ Check logs'}\n"
-                f"• Meta (IG/FB): {'✅ Live' if meta_res else '⚠️ Check logs'}",
-                parse_mode="HTML"
-            )
-        except Exception as e:
-            logger.error(f"Failed to auto-publish draft: {e}")
-            await query.edit_message_text(f"❌ Failed to publish: {e}")
-            
-    elif data == "auto_regen_social":
-        await query.edit_message_text("⏳ Regenerating daily meme draft...")
-        try:
-            new_draft = await agents.social().generate_persona_draft()
-            if not new_draft:
-                await query.edit_message_text("❌ Failed to generate new draft.")
-                return
-                
-            context.bot_data["last_auto_draft"] = new_draft
-            keyboard = [
-                [
-                    InlineKeyboardButton("🚀 1-Tap Publish to X & Meta", callback_data="auto_publish_social"),
-                    InlineKeyboardButton("🔄 Regenerate", callback_data="auto_regen_social")
-                ]
-            ]
-            msg = (
-                "🎭 <b>CHRONOS DAILY MEME DRAFT READY</b>\n\n"
-                f"<b>Meme Quote:</b>\n{new_draft['quote']}\n\n"
-                f"<b>X Post:</b>\n{new_draft['x_post_text']}\n\n"
-                f"<b>Meta Caption:</b>\n{new_draft['caption']}"
-            )
-            await query.edit_message_text(
-                msg,
-                parse_mode="HTML",
-                reply_markup=InlineKeyboardMarkup(keyboard)
-            )
-        except Exception as e:
-            await query.edit_message_text(f"❌ Failed to regenerate: {e}")
-
-    elif data.startswith("forex_approve_"):
+    if data.startswith("forex_approve_"):
         setup_id = data.replace("forex_approve_", "")
         setup_data = forex_core.approve_idea(setup_id)
         if not setup_data:
