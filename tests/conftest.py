@@ -28,3 +28,9 @@ def _example_profile(monkeypatch):
     profile.load_profile.cache_clear()
     yield
     profile.load_profile.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def _temp_database(monkeypatch, tmp_path):
+    """Each test gets its own empty database file, never data/chronos.db."""
+    monkeypatch.setenv("CHRONOS_DATA_DIR", str(tmp_path / "data"))

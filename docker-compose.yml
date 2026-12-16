@@ -13,6 +13,8 @@ services:
       - ./agents:/app/agents
       - ./core:/app/core
       - ./config:/app/config:ro
+      # Database and other runtime data (drafts, trade ideas, runs)
+      - ./data:/app/data
       - ./shared:/app/shared
       - ./orchestrator:/app/orchestrator
       - ./assets:/app/assets

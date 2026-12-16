@@ -76,3 +76,6 @@ auth.json
 
 # Owner profile (personal data)
 config/profile.toml
+
+# Runtime data: database, artifacts
+data/

@@ -26,6 +26,7 @@ from shared.config import TELEGRAM_BOT_TOKEN, OWNER_TELEGRAM_ID
 from core import agents
 from core import forex as forex_core
 from core import registry
+from core import social as social_core
 from orchestrator.scheduler import AutonomousScheduler
 
 logging.basicConfig(
@@ -674,11 +675,9 @@ def format_forex_card(setup: dict, setup_id: str) -> tuple[str, InlineKeyboardMa
     return card, InlineKeyboardMarkup(keyboard)
 
 
-def _remember_setup(bot_data: dict, setup: dict) -> str:
-    """Keep a setup so its Approve/Dismiss buttons work. Returns its short ID."""
-    setup_id = str(uuid.uuid4())[:8]
-    bot_data[f"forex_setup_{setup_id}"] = setup
-    return setup_id
+def _remember_setup(setup: dict) -> str:
+    """Store a setup as a trade idea so its Approve/Dismiss buttons work, even after a restart."""
+    return forex_core.save_idea(setup)
 
 
 async def run_forex_analysis(update: Update, context: ContextTypes.DEFAULT_TYPE, pair: str):
@@ -692,7 +691,7 @@ async def run_forex_analysis(update: Update, context: ContextTypes.DEFAULT_TYPE,
     await safe_reply(update.message, msg)
     result = await forex_core.scan(pair)
     if result.ok:
-        setup_id = _remember_setup(context.bot_data, result.setup)
+        setup_id = _remember_setup(result.setup)
         card_text, reply_markup = format_forex_card(result.setup, setup_id)
         await safe_reply(update.message, card_text, reply_markup=reply_markup)
     else:
@@ -787,7 +786,7 @@ async def check_market_command(update: Update, context: ContextTypes.DEFAULT_TYP
         await safe_reply(update.message, f"❌ Failed to analyze market for {pair}: {result.error}")
         return
 
-    setup_id = _remember_setup(context.bot_data, result.setup)
+    setup_id = _remember_setup(result.setup)
     card_text, reply_markup = format_forex_card(result.setup, setup_id)
     await safe_reply(update.message, card_text, reply_markup=reply_markup)
 
@@ -944,7 +943,7 @@ async def social_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
         )
         try:
             draft = await agents.social().generate_news_draft()
-            context.user_data["draft"] = draft
+            context.user_data["draft"] = social_core.save(draft, replaces=context.user_data.get("draft"))
             msg = f"📝 *NEWS DRAFT GENERATED*\n\n*News Text:*\n{draft['news_text']}\n\n*X Post:*\n{draft['x_post_text']}\n\n*Meta Caption:*\n{draft['caption']}"
             reply_markup = ReplyKeyboardMarkup(
                 review_keyboard, resize_keyboard=True, one_time_keyboard=False
@@ -962,7 +961,7 @@ async def social_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
         )
         try:
             draft = await agents.social().generate_serious_draft()
-            context.user_data["draft"] = draft
+            context.user_data["draft"] = social_core.save(draft, replaces=context.user_data.get("draft"))
             msg = f"📝 *SERIOUS DRAFT GENERATED*\n\n*Image Quote:*\n{draft['quote']}\n\n*X Post:*\n{draft['x_post_text']}\n\n*Meta Caption:*\n{draft['caption']}"
             reply_markup = ReplyKeyboardMarkup(
                 review_keyboard, resize_keyboard=True, one_time_keyboard=False
@@ -980,7 +979,7 @@ async def social_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
         )
         try:
             draft = await agents.social().generate_persona_draft()
-            context.user_data["draft"] = draft
+            context.user_data["draft"] = social_core.save(draft, replaces=context.user_data.get("draft"))
             msg = f"📝 *PERSONA DRAFT GENERATED*\n\n*Image Quote:*\n{draft['quote']}\n\n*X Post:*\n{draft['x_post_text']}\n\n*Meta Caption:*\n{draft['caption']}"
             reply_markup = ReplyKeyboardMarkup(
                 review_keyboard, resize_keyboard=True, one_time_keyboard=False
@@ -999,7 +998,7 @@ async def social_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
         try:
             draft = await agents.social().generate_persona_draft(check_events=True)
             if draft:
-                context.user_data["draft"] = draft
+                context.user_data["draft"] = social_core.save(draft, replaces=context.user_data.get("draft"))
                 msg = f"🚨 *BREAKING NEWS DRAFT GENERATED!*\n\n*Image Quote:*\n{draft['quote']}\n\n*X Post:*\n{draft['x_post_text']}\n\n*Meta Caption:*\n{draft['caption']}"
                 reply_markup = ReplyKeyboardMarkup(
                     review_keyboard, resize_keyboard=True, one_time_keyboard=False
@@ -1034,7 +1033,7 @@ async def social_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
         )
         try:
             draft = await agents.social().generate_video_draft()
-            context.user_data["draft"] = draft
+            context.user_data["draft"] = social_core.save(draft, replaces=context.user_data.get("draft"))
             msg = f"📝 *VIDEO DRAFT GENERATED*\n\n*Overlay Text:*\n{draft['overlay_text']}\n\n*Caption:*\n{draft['caption']}\n\n*Hashtags:*\n{draft['hashtags']}"
             reply_markup = ReplyKeyboardMarkup(
                 review_keyboard, resize_keyboard=True, one_time_keyboard=False
@@ -1059,8 +1058,8 @@ async def social_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
             await update.message.reply_text(f"❌ Error: {e}")
 
     elif text.startswith("8"):
-        failed_uploads = context.user_data.get("failed_uploads")
-        if not failed_uploads:
+        failed = social_core.failed_upload()
+        if not failed:
             await update.message.reply_text("ℹ️ There are no failed uploads to retry!")
             return SOCIAL_MENU
 
@@ -1068,16 +1067,17 @@ async def social_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
             "⏳ Retrying failed network uploads...", reply_markup=ReplyKeyboardRemove()
         )
 
-        caption = failed_uploads.get("caption", "")
-        media_path = failed_uploads.get("media_path", "")
-        networks = failed_uploads.get("networks", {})
-        x_post_text = failed_uploads.get("x_post_text", caption)
+        stored = failed.result or {}
+        caption = stored.get("caption", "")
+        media_path = stored.get("media_path", "")
+        succeeded = stored.get("networks", {})
+        x_post_text = stored.get("x_post_text") or caption
 
         try:
-            x_success = not networks.get("x", False)
-            meta_success = not networks.get("meta", False)
+            x_success = succeeded.get("x", True)
+            meta_success = succeeded.get("meta", True)
 
-            if networks.get("x"):
+            if not x_success:
                 if media_path and media_path.endswith(".mp4"):
                     x_success = await agents.social().publisher.post_video_to_x(
                         x_post_text, media_path
@@ -1087,7 +1087,7 @@ async def social_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
                         x_post_text, image_path=media_path
                     )
 
-            if networks.get("meta"):
+            if not meta_success:
                 if media_path and media_path.endswith(".mp4"):
                     meta_success = await asyncio.to_thread(agents.social().publisher.post_reel_to_meta, caption, media_path
                     )
@@ -1100,14 +1100,7 @@ async def social_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
 
             msg = f"✅ *Retry Complete!*\n\n*X Post ({x_icon})*\n*Meta ({m_icon})*"
             await update.message.reply_text(msg, parse_mode="Markdown")
-
-            if x_success and meta_success:
-                context.user_data["failed_uploads"] = None
-            else:
-                context.user_data["failed_uploads"]["networks"] = {
-                    "x": not x_success,
-                    "meta": not meta_success,
-                }
+            social_core.record_retry(failed.id, {"x": bool(x_success), "meta": bool(meta_success)})
         except Exception as e:
             await update.message.reply_text(f"❌ Error: {e}")
 
@@ -1133,6 +1126,27 @@ async def social_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
         reply_markup=reply_markup,
     )
     return SOCIAL_MENU
+
+
+async def drafts_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """/drafts: reopen the newest social draft still waiting for review (they survive restarts)."""
+    waiting = social_core.pending()
+    if not waiting:
+        reply_markup = ReplyKeyboardMarkup(main_menu_keyboard(), resize_keyboard=True)
+        await update.message.reply_text("ℹ️ No social drafts are waiting for review.", reply_markup=reply_markup)
+        return MAIN_MENU
+
+    draft = social_core.resume(waiting[0])
+    context.user_data["draft"] = draft
+    val = draft.get("quote") or draft.get("news_text") or draft.get("overlay_text")
+    more = f"\n\n_{len(waiting) - 1} more waiting; run /drafts again after this one._" if len(waiting) > 1 else ""
+    msg = (
+        f"📝 *DRAFT WAITING FOR REVIEW* ({draft.get('type', 'post')})\n\n*Image/News/Overlay Text:*\n{val}"
+        f"\n\n*X Post:*\n{draft.get('x_post_text', '')}\n\n*Meta Caption:*\n{draft.get('caption', '')}{more}"
+    )
+    reply_markup = ReplyKeyboardMarkup(review_keyboard, resize_keyboard=True, one_time_keyboard=False)
+    await safe_reply(update.message, msg, reply_markup=reply_markup)
+    return REVIEW_POST
 
 
 # --- DRAFT REVIEW LOGIC ---
@@ -1167,15 +1181,7 @@ async def review_post_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
             else:
                 msg = f"✅ *Pipeline Complete!*\n\n*X Post ({x_icon}):*\n{result.get('x_post_text', '')}\n\n*Meta Caption ({m_icon}):*\n{result.get('meta_caption', '')}"
 
-            if not x_success or not meta_success:
-                context.user_data["failed_uploads"] = {
-                    "caption": result.get("meta_caption", ""),
-                    "x_post_text": result.get("x_post_text", ""),
-                    "media_path": result.get("image_path", ""),
-                    "networks": {"x": not x_success, "meta": not meta_success},
-                }
-            else:
-                context.user_data["failed_uploads"] = None
+            social_core.record_publish(draft, result)
             media_path = result.get("image_path")
             if media_path:
                 with open(media_path, "rb") as media:
@@ -1245,7 +1251,7 @@ async def review_post_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
             elif draft["type"] == "video":
                 new_draft = await agents.social().generate_video_draft()
 
-            context.user_data["draft"] = new_draft
+            context.user_data["draft"] = social_core.save(new_draft, replaces=draft)
             val = (
                 new_draft.get("quote")
                 or new_draft.get("news_text")
@@ -1271,6 +1277,7 @@ async def review_post_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
             return SOCIAL_MENU
 
     elif text.startswith("🚫"):
+        social_core.cancel(draft)
         reply_markup = ReplyKeyboardMarkup(
             social_menu_keyboard, resize_keyboard=True, one_time_keyboard=False
         )
@@ -1295,6 +1302,7 @@ async def edit_quote_handler(update: Update, context: ContextTypes.DEFAULT_TYPE)
         draft["news_text"] = update.message.text
     elif "overlay_text" in draft:
         draft["overlay_text"] = update.message.text
+    social_core.update(draft)
 
     val = draft.get("quote") or draft.get("news_text") or draft.get("overlay_text")
     msg = f"📝 *DRAFT UPDATED*\n\n*Image/News/Overlay Text:*\n{val}\n\n*X Post:*\n{draft.get('x_post_text', '')}\n\n*Meta Caption:*\n{draft.get('caption', '')}"
@@ -1310,6 +1318,7 @@ async def edit_quote_handler(update: Update, context: ContextTypes.DEFAULT_TYPE)
 async def edit_x_post_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     draft = context.user_data["draft"]
     draft["x_post_text"] = update.message.text
+    social_core.update(draft)
 
     val = draft.get("quote") or draft.get("news_text") or draft.get("overlay_text")
     msg = f"📝 *DRAFT UPDATED*\n\n*Image/News/Overlay Text:*\n{val}\n\n*X Post:*\n{draft['x_post_text']}\n\n*Meta Caption:*\n{draft.get('caption', '')}"
@@ -1325,6 +1334,7 @@ async def edit_x_post_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
 async def edit_caption_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     draft = context.user_data["draft"]
     draft["caption"] = update.message.text
+    social_core.update(draft)
 
     val = draft.get("quote") or draft.get("news_text") or draft.get("overlay_text")
     msg = f"📝 *DRAFT UPDATED*\n\n*Image/News/Overlay Text:*\n{val}\n\n*X Post:*\n{draft.get('x_post_text', '')}\n\n*Meta Caption:*\n{draft['caption']}"
@@ -1550,7 +1560,7 @@ async def complete_manual_video(update: Update, context: ContextTypes.DEFAULT_TY
             "template_video": context.user_data["video_path"],
             "is_manual": True,
         }
-        context.user_data["draft"] = draft
+        context.user_data["draft"] = social_core.save(draft, replaces=context.user_data.get("draft"))
 
         msg = f"📝 *CUSTOM VIDEO DRAFT GENERATED*\n\n*Overlay Text:*\n{quote or 'NONE'}\n\n*Meta Caption:*\n{full_caption}"
         reply_markup = ReplyKeyboardMarkup(
@@ -1868,12 +1878,11 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
 
     elif data.startswith("forex_approve_"):
         setup_id = data.replace("forex_approve_", "")
-        setup_data = context.bot_data.get(f"forex_setup_{setup_id}")
+        setup_data = forex_core.approve_idea(setup_id)
         if not setup_data:
-            await safe_edit_message_text(query, "⚠️ Setup data expired or not found. Run `/check_market` to refresh.")
+            await safe_edit_message_text(query, "⚠️ This setup has expired or was already handled. Run `/check_market` to refresh.")
             return
 
-        forex_core.record_approved_setup(setup_data)
         pair = setup_data.get("pair", "UNKNOWN")
         bias = setup_data.get("market_bias", "")
         levels = setup_data.get("key_levels", {})
@@ -1895,8 +1904,7 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
 
     elif data.startswith("forex_dismiss_"):
         setup_id = data.replace("forex_dismiss_", "")
-        if f"forex_setup_{setup_id}" in context.bot_data:
-            del context.bot_data[f"forex_setup_{setup_id}"]
+        forex_core.dismiss_idea(setup_id)
         await safe_edit_message_text(query, "🚫 *Market setup dismissed.*")
 
     elif data.startswith("forex_refresh_"):
@@ -1904,7 +1912,7 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
         await safe_edit_message_text(query, f"⏳ Refreshing quantitative market analysis for *{pair}*...")
         result = await forex_core.scan(pair)
         if result.ok:
-            new_setup_id = _remember_setup(context.bot_data, result.setup)
+            new_setup_id = _remember_setup(result.setup)
             card_text, reply_markup = format_forex_card(result.setup, new_setup_id)
             await safe_edit_message_text(query, card_text, reply_markup=reply_markup)
         else:
@@ -1963,6 +1971,7 @@ def main():
             CommandHandler("clip", clip_command_start),
             CommandHandler("tailor_cv", tailor_cv_command),
             CommandHandler("check_market", check_market_command),
+            CommandHandler("drafts", drafts_command),
         ],
         states={
             MAIN_MENU: [
@@ -2058,6 +2067,7 @@ def main():
             CommandHandler("start", start),
             CommandHandler("tailor_cv", tailor_cv_command),
             CommandHandler("check_market", check_market_command),
+            CommandHandler("drafts", drafts_command),
         ],
         allow_reentry=True,
     )

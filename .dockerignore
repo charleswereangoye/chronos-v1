@@ -25,3 +25,4 @@ orchestrator/temp_*
 assets/banner.jpg
 assets/demos
 config/profile.toml
+data
