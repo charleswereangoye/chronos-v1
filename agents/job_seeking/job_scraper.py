@@ -179,8 +179,22 @@ class JobScraper:
         from agents.job_seeking import relevance
 
         use_model = relevance.embedder() is not None
-        boards = (self.fetch_remotive_jobs, self.fetch_arbeitnow_jobs, self.fetch_remoteok_jobs, self.fetch_jobicy_jobs)
-        all_jobs = [j for fetch in boards for j in fetch(seniority_level=seniority, filter_jobs=not use_model)]
+        from agents.job_seeking import sources as extra
+
+        boards = {"Remotive": self.fetch_remotive_jobs, "Arbeitnow": self.fetch_arbeitnow_jobs,
+                  "RemoteOK": self.fetch_remoteok_jobs, "Jobicy": self.fetch_jobicy_jobs}
+        counts: dict[str, int] = {}
+        all_jobs = []
+        for name, fetch in boards.items():
+            found = fetch(seniority_level=seniority, filter_jobs=not use_model)
+            counts[name] = len(found)
+            all_jobs += found
+        for name, found in extra.extra_sources(candidate_data):
+            if not use_model:  # without the model, the same keyword rules as the boards
+                found = [j for j in found if self.is_relevant_job(j["title"], j.get("tags", []), j.get("description", ""), seniority)]
+            counts[name] = len(found)
+            all_jobs += found
+        self.last_counts = counts
         seen, unique = set(), []
         for j in all_jobs:  # the same job is often listed twice
             k = (str(j.get("title", "")).strip().lower(), str(j.get("company", "")).strip().lower())
@@ -221,4 +235,5 @@ class JobScraper:
         response = generate_content_with_failover(prompt_text=prompt)
         how = (f"Ranked by the local relevance model: kept {len(all_jobs)} of {fetched} listings."
                if use_model else "Filtered by keywords (the job relevance model isn't installed).")
+        how += " Sources: " + ", ".join(f"{name} {n}" for name, n in counts.items()) + "."
         return f"{response.text.strip()}\n\n_{how}_"

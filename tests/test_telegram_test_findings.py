@@ -118,6 +118,9 @@ async def test_radar_dedupes_and_explains_without_the_model(monkeypatch):
     from agents.job_seeking.job_scraper import JobScraper
 
     monkeypatch.setattr(relevance, "embedder", lambda: None)
+    from agents.job_seeking import sources as extra_sources
+
+    monkeypatch.setattr(extra_sources, "extra_sources", lambda candidate: [])  # no network in tests
 
     class Synth:
         async def get_base_profile(self, force_refresh=False):

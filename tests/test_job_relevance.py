@@ -90,6 +90,9 @@ def test_real_model_beats_the_keyword_filter(monkeypatch):
 async def test_job_radar_ranks_listings_with_the_model(monkeypatch):
     monkeypatch.setattr(relevance, "embedder", lambda: FakeModel())
     seen = {}
+    from agents.job_seeking import sources as extra_sources
+
+    monkeypatch.setattr(extra_sources, "extra_sources", lambda candidate: [])  # no network in tests
 
     class Synth:
         async def get_base_profile(self, force_refresh=False):
