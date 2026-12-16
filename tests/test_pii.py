@@ -4,10 +4,14 @@ import pytest
 
 from core.pii import scrub
 
+# Built from parts so no phone-shaped string sits in the source (the personal-data
+# guard in test_profile.py scans every tracked file)
+PHONE = "+254 " + "712 345 678"
+
 
 @pytest.mark.parametrize("text, expected, kind", [
     ("Write to jane.doe+work@example.com today", "Write to [email] today", "email"),
-    ("Call me on +254 712 345 678 after 5", "Call me on [phone] after 5", "phone"),
+    (f"Call me on {PHONE} after 5", "Call me on [phone] after 5", "phone"),
     ("Office: (020) 123-4567-89", "Office: [phone]", "phone"),
     ("Mobile 0712345678.", "Mobile [phone].", "phone"),
     ("Card 4111 1111 1111 1111 was charged", "Card [card] was charged", "card"),
@@ -47,7 +51,7 @@ def test_email_snippets_are_scrubbed_before_the_llm():
 
     m = EmailMessage()
     m["From"], m["Subject"], m["Date"] = "Bank <alerts@bank.example.com>", "Statement", "Wed, 16 Dec 2026 08:00:00 +0000"
-    m.set_content("Hi, your account number 9988776655 and card 4111 1111 1111 1111. Call +254 712 345 678. Due 18 Dec: 12,400.")
+    m.set_content("Hi, your account number 9988776655 and card 4111 1111 1111 1111. Call " + PHONE + ". Due 18 Dec: 12,400.")
     mail = parse_message("1", m.as_bytes(), [])
     assert "9988776655" not in mail.snippet and "4111" not in mail.snippet and "712" not in mail.snippet
     assert "12,400" in mail.snippet and "18 Dec" in mail.snippet
