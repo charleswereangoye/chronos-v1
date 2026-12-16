@@ -10,7 +10,8 @@ Settings (.env):
 Read-only by construction: the inbox is opened with EXAMINE (no changes allowed),
 and messages are fetched with BODY.PEEK, which doesn't mark them as read. Only the
 first few KB of each message are downloaded, so attachments never are. Email text
-is untrusted: snippets go through the prompt-injection screen before any LLM sees them.
+is untrusted: snippets go through the prompt-injection screen, and personal details
+(phone, card and account numbers, codes) are masked (core/pii.py), before any LLM sees them.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from email.message import Message
 from email.utils import parseaddr, parsedate_to_datetime
 from html import unescape
 
+from core.pii import scrub
 from core.safety import screen
 
 logger = logging.getLogger("Inbox")
@@ -114,7 +116,8 @@ def parse_message(uid: str, raw: bytes, flags: list[str]) -> Email:
     except (TypeError, ValueError):
         received = None
     snippet = _text_of(msg)[: SNIPPET_CHARS * 2]
-    snippet = screen(snippet, source=f"email from {address or 'unknown'}").text[:SNIPPET_CHARS]
+    snippet = screen(snippet, source=f"email from {address or 'unknown'}").text
+    snippet = scrub(snippet).text[:SNIPPET_CHARS]  # phone, card and account numbers never reach an LLM
     return Email(
         uid=uid,
         sender=name or address,
