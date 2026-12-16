@@ -1,277 +1,143 @@
-> [!NOTE]
-> **Chronos v1 is back in active development.** It is being cleaned up and hardened in place: owner-only access, honest CI, lighter dependencies, and logic moved out of the Telegram layer. See [docs/RECOVERY_PLAN.md](docs/RECOVERY_PLAN.md).
-
 <div align="center">
 
 <img src="assets/banner.jpg" alt="Chronos Banner" width="100%"/>
 
-# Chronos: Autonomous Multi-Agent Operating System
+# Chronos
 
-**A personal multi-agent system: gold-market scanner, job finder, social publisher and chat assistant, supervised from Telegram.**
+**A personal multi-agent assistant you run yourself and control from Telegram.**
 
-[![Python Version](https://img.shields.io/badge/Python-3.11+-blue.svg?style=for-the-badge&logo=python)](#)
-[![Gemini LLM](https://img.shields.io/badge/LLM-Gemini_Pro-orange.svg?style=for-the-badge&logo=googlegemini)](#)
-[![Playwright](https://img.shields.io/badge/Automation-Playwright-brightgreen.svg?style=for-the-badge&logo=playwright)](#)
-[![Docker](https://img.shields.io/badge/Containerized-Docker-2496ED.svg?style=for-the-badge&logo=docker)](#)
-[![License](https://img.shields.io/badge/License-MIT-purple.svg?style=for-the-badge)](#)
+Five agents cover a working day: social media, job hunting, markets, a daily briefing, and a general chat assistant. Anything that would post, send or publish waits for your approval first.
+
+[![CI](https://github.com/charleswereangoye/chronos-v1/actions/workflows/ci.yml/badge.svg)](https://github.com/charleswereangoye/chronos-v1/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/Python-3.12+-blue.svg)
+![License](https://img.shields.io/badge/License-MIT-purple.svg)
 
 </div>
 
----
-
-## 1. Executive Summary
-
-**Chronos** runs a set of AI agents for one owner. Each agent does a specific job (scanning the gold market during trading sessions, finding and tailoring job applications, rendering and publishing social posts, answering chat and voice notes) and sends anything that would leave the machine to the owner for approval first.
-
-It uses Google Gemini (with Groq as a fallback), Playwright for rendering and scraping, and runs in Docker.
+The five agents mirror the author's own routine (a developer who trades and runs a trading-humour page). Keep the ones you need, switch the rest off, or add your own: each agent is a plug-in folder.
 
 ---
 
-## 2. Core Capabilities
+## The agents
 
-*   **Intelligent Agent Orchestration:** Centralized command dispatch via an interactive Telegram-based GUI, facilitating human-in-the-loop (HITL) approval workflows before execution.
-*   **Dynamic Headless Automation:** Integrated Playwright and Twikit engines for sophisticated UI interactions, bypass handling, and seamless content publication across diverse platforms.
-*   **Resilient API Management:** Built-in load balancing and API key rotation for Google Gemini SDKs across multiple keys (e.g., Keys 1-3 on `gemini-3.1-flash-lite`, Keys 4-5 on `gemini-3.5-flash-lite`), ensuring high availability and fault tolerance while avoiding quota limits.
-*   **Context-Aware Memory Systems:** JSON-backed persistent state management and circular buffering to maintain agent continuity, contextual memory, and state isolation.
-*   **Containerized Portability:** Fully dockerized architecture with robust background daemon execution, ready for deployment in modern cloud environments.
+| Agent | What it does | Install group | Needs |
+|---|---|---|---|
+| 🌐 **Social** | Researches, writes and critiques posts (memes, news, insights), renders images and reels, and publishes to Facebook, Instagram and X **after you approve**. Drafts replies to mentions on X for approval. A media toolkit (`/clip`) downloads and trims videos for memes. | `social`, `media` | Meta Graph API token; X optional (see [platform rules](#platform-rules)) |
+| 💼 **Jobs** | Builds your profile from `config/profile.toml` (plus GitHub and LinkedIn if you turn them on), finds remote jobs ranked by a small local model, and writes tailored CV and cover-letter PDFs and interview prep. | `jobs` | nothing extra; `GITHUB_PAT` optional |
+| 📈 **Markets** | A consultant for forex, gold, indices and crypto: finds your strategy's setups **with code** (swings, breaks of structure, fair value gaps, order blocks, liquidity sweeps), sizes them to 1% risk, holds off around high-impact news, answers "is my entry good?", and keeps a journal. **It never places trades.** | `markets` | nothing extra (free Yahoo Finance data) |
+| ☀️ **Daily Briefing** | Today's calendar, email that needs you, what's waiting for approval, and the markets, on `/briefing`. Optional reminders before events. **Read-only**: it never sends email or changes your calendar. | `briefing` | an IMAP app password and/or a secret iCal link |
+| 🤖 **Chat** | A general assistant for text, voice notes and photos. It can also run the other agents' read-only actions ("how does gold look?", "brief me", "any new jobs?"). | (core) | an AI provider key |
 
----
-
-## 3. System Architecture
-
-The ecosystem relies on an event-driven orchestration layer that securely delegates tasks to specialized agent pipelines while maintaining centralized memory logic.
-
-```mermaid
-graph TD
-    %% Main Components
-    MO["🧠 Master Orchestrator<br/>(Command Dispatch & HITL Review)"]
-    
-    %% Sub-Agents
-    SA["🌐 Media & Social Agent<br/>(Content Synthesis & Publishing)"]
-    FA["📈 Markets Agent<br/>(Strategy Setups, News & Risk Guard)"]
-    JA["💼 Job Seeking Agent<br/>(Profile Synthesis & CV Tailoring)"]
-    CA["🤖 General AI Chatbot<br/>(Multimodal Voice & Text)"]
-
-    MO -- "Asynchronous Dispatch" --> SA
-    MO -- "Asynchronous Dispatch" --> FA
-    MO -- "Asynchronous Dispatch" --> JA
-    MO -- "Asynchronous Dispatch" --> CA
-
-    %% Memory Module
-    MEM[("🗄️ Persistent Memory Layer<br/>(State & History Buffer)")]
-    SA <--> MEM
-
-    %% Social Agent Internal Flow
-    subgraph "Media Processing Pipeline"
-        CR["🔀 Content Router"]
-        SA --> CR
-        
-        %% Paths
-        PathA["🖼️ Static Renderer<br/>(Headless Playwright Canvas)"]
-        PathB["🎬 Video Compositor<br/>(MoviePy Engine)"]
-        
-        CR --> PathA
-        CR --> PathB
-        
-        %% Publishers
-        Pubs["🚀 Automated Distribution Network<br/>(X/Twitter, Meta Graph API)"]
-        
-        PathA --> Pubs
-        PathB --> Pubs
-    end
-```
+Every AI call goes through one gateway: **Gemini by default**, with Groq, OpenRouter, OpenAI, Anthropic and local models (Ollama, LM Studio) supported, chosen per task in `config/llm.toml`.
 
 ---
 
-## 4. Sub-Agent Topologies
+## Quick start (terminal)
 
-> **These agents mirror the author's own day:** content for a trading audience, gold trading, a job search and an inbox. You don't have to use them as they are. Turn off the ones you don't need, change their prompts and settings, or add an agent of your own for your routine. A guide for writing your own agent is planned for v1.1.
-
-### 4.1 Master Orchestrator Layer
-The central nerve center (`orchestrator/`) managing state and human-in-the-loop (HITL) interactions.
-*   **Interactive Review Pipeline:** All agents generate standardized payloads (drafts, configurations, operational metadata). The Orchestrator surfaces these via inline dashboards for human validation (`✅ Approve`, `✏️ Edit`, or `🔄 Reject`) before executing network requests.
-*   **Manual & Custom Generation:** Full support for manual text, photo, and custom video posts with explicit prompt states for custom captions and hashtags.
-*   **Unified Action Buttons:** Streamlined multi-step background flows into single clicks (e.g., "Tailor CV & Cover Letter" runs parallel web scrapers, LLM agents, and PDF generators concurrently).
-*   **Media Ingestion & Processing:** Native support for URL parsing, segmented video clipping via `yt-dlp` (e.g., `/clip [url] [start] [end]`), and asset routing to the appropriate agent template directories.
-
-### 4.2 Media & Social Operations Agent
-An autonomous media synthesis and distribution pipeline (`agents/social_agent/`).
-*   **Render Engine:** Utilizes headless Playwright to populate HTML/Tailwind templates, generating high-resolution (1080x1350) canvas assets.
-*   **Compositing Engine:** Integrates `moviepy` for vertical video synthesis, appending dynamic metadata (e.g., HTML text cards) to segmented base templates.
-*   **Distribution Modules:** Manages authenticated session states (`state.json`) and access tokens to interface securely with X (Twikit) and the Meta Graph API.
-*   **State Management:** Implements a fixed-size circular buffer to maintain emotional state vectors and prevent repetitive processing.
-
-### 4.3 Analytical & Workflow Agents
-
-#### 4.3.1 Markets Agent
-A market consultant for forex pairs, gold, indices and crypto. It answers "how does the market look?" and "is my entry good?". **It never places trades.**
-*   **Your strategy, applied by code:** the strategy is a settings file (`config/strategy.example.toml` ships the author's SMC model). Code finds the patterns (swings, break of structure, change of character, fair value gaps, order blocks, liquidity sweeps) and builds every level: entries, stop and targets. The AI only explains a setup in plain words; it never sets a price.
-*   **Risk guard:** 1% account risk at most, split across the entries and sized for each symbol in your account currency (`config/markets.toml`), with at least 1:2 reward to risk on the final target.
-*   **News calendar:** high-impact events for the symbol's currencies pause new orders.
-*   **Session-gated scans:** the scheduler scans only in the strategy's windows (London and New York opens by default) and sends each setup once.
-*   **Journal:** every setup shown, replayed from later candles, with results in R and a two-loss-a-day circuit breaker (`/journal`).
-*   **Commands:** `/check_market SYMBOL`, `/check_entry XAUUSD buy 2650 sl 2645 tp 2665`, `/journal`.
-
-#### 4.3.2 Job Seeking Agent
-An automated career manager that acts as your personal job-seeking proxy.
-*   **Profile Synthesizer:** Scrapes and merges your GitHub, LinkedIn, and base Resume into a master JSON profile using Gemini.
-*   **Automated CV & Cover Letter Tailoring:** Uses Playwright to scrape a target job description URL, deeply analyzes the requirements, and instantly tailors your CV and Cover Letter to match.
-*   **Dynamic Formatting:** Generates premium, ATS-friendly PDFs using headless HTML rendering, automatically pulling the target company's brand color (with luminance-safety checks) and naming the files dynamically.
-
-#### 4.3.3 General AI Chatbot Agent
-A multimodal assistant that goes through the LLM gateway like every other agent.
-*   **Voice notes and photos:** `.ogg`, `.wav`, `.mp3` and `.m4a` voice notes, and JPEG or PNG photos, are sent inline to a provider that can read them (Gemini by default; set `inputs` per provider in `config/llm.toml`).
-*   **Contextual Memory & Personas:** Maintains rolling user memory buffers and injects dynamic bio context (e.g., student background, tech stack, Trajour project, XAUUSD trading rules) into the "Standard" persona.
-*   **Visual Analysis:** Allows direct image uploads for vision-based reasoning.
-
----
-
-## 5. Technical Specifications & Setup
-
-### 5.1 System Requirements
-*   Python 3.11 or higher
-*   Docker & Docker Compose (for containerized deployments)
-*   Playwright dependencies
-
-### 5.2 Environment Configuration
-System configuration relies on environment variables. Create a `.env` file in the project root:
-
-```env
-# AI Model Configuration (Supports Key Rotation & Load Balancing)
-# You can define up to 5 keys to distribute requests across Gemini 3.1/3.5 models.
-GEMINI_API_KEY_1="primary_api_key_1"
-GEMINI_API_KEY_2="secondary_api_key_2"
-GEMINI_API_KEY_3="secondary_api_key_3"
-GEMINI_API_KEY_4="secondary_api_key_4"
-GEMINI_API_KEY_5="secondary_api_key_5"
-
-# Authentication Credentials
-X_USERNAME="service_account_username"
-X_PASSWORD="service_account_password"
-
-# API Integration Tokens
-FB_PAGE_ID="meta_page_id"
-IG_USER_ID="meta_ig_user_id"
-META_PAGE_ACCESS_TOKEN="long_lived_access_token"
-
-# Orchestrator Configuration
-TELEGRAM_BOT_TOKEN="secure_bot_token"
-```
-
-### 5.3 Your profile
-
-Everything about the person Chronos works for lives in one file, not in the code: contact details, career history (used by the job agents), chat personas, and which data sources it may read.
+You need **Python 3.12+**, **[uv](https://docs.astral.sh/uv/)**, **ffmpeg** (for reels and clips), and a **Telegram bot token** from [@BotFather](https://t.me/BotFather).
 
 ```bash
-cp config/profile.example.toml config/profile.toml
-```
-
-Edit `config/profile.toml` with your own details. It is git-ignored, so it can't be committed by accident. To keep it elsewhere, set `CHRONOS_PROFILE=/path/to/profile.toml`. Without a profile, Chronos runs with the example one and logs a warning.
-
-Private GitHub repositories are left out of prompts unless you set `github_include_private = true` under `[sources]`.
-
-To switch an agent off, list its name under `[agents] disabled` (`social`, `jobs`, `markets`, `daily_updates`, `chat`). It disappears from the Telegram menu.
-
-Check your setup before starting the bot. This lists what's ready and what's missing, without printing any keys:
-
-```bash
-uv run python -m core.doctor
-```
-
-**Adding your own agent:** each agent describes itself in `agents/<folder>/agent.toml` (name, title, order, the install groups, Python modules and `.env` keys it needs). A new folder with an `agent.toml` appears in the menu and in the doctor automatically; it opens in Telegram once it has an entry in `AGENT_ENTRIES` in the orchestrator. Until then it shows its description.
-
-### Data
-
-Drafts waiting for your approval, trade ideas and a record of every agent run are kept in a local SQLite database, `data/chronos.db` (git-ignored, readable only by you). They survive restarts: send `/drafts` to the bot to reopen a social draft you hadn't finished reviewing. Trade ideas expire after 2 hours. Set `CHRONOS_DATA_DIR` to keep the data elsewhere. Back it up by copying the `data/` folder.
-
-### AI providers
-
-Every AI call goes through one gateway configured in `config/llm.toml`. Gemini is the default; Groq, OpenRouter, OpenAI, Anthropic and local models (Ollama, LM Studio) are supported. A provider is used when its key is in `.env` (local servers need none) and it has a model name. If one fails, the next is tried.
-
-To change models, order or limits without editing the shared file, create `config/llm.local.toml` (git-ignored) with only what you want to override:
-
-```toml
-[providers.openai]
-model = "your-model-name"
-
-[routing]
-default = ["openai", "gemini"]
-
-[routing.tasks]
-"social.creator_agent" = ["ollama", "gemini"]   # per task: <agent>.<module>
-
-[budget]
-daily_calls_per_agent = 300
-```
-
-Each call is logged (provider, model, time, size, tokens) in the local database, and each agent has a daily call limit. `uv run python -m core.doctor` shows which providers are ready and today's usage. Voice notes and images in the chat agent still need Gemini.
-
-### Prompt-injection check (optional model)
-
-Text from the internet (job pages, job board listings, RSS news, posts on X) is screened before it reaches the LLM, and passages that try to give it instructions are left out. Mentions that look like injection attempts get no reply draft.
-
-By default this uses built-in pattern rules. For better accuracy, install the small local model (Apache-2.0, about 5 MB, plus the `models` install group):
-
-```bash
-uv sync --extra models
-uv run python -m core.models download prompt_injection
-```
-
-Chronos never downloads models on its own unless you set `CHRONOS_AUTO_DOWNLOAD_MODELS=true`. Downloaded files are checked against the checksums in `config/models.toml`.
-
-### 5.4 Local Development Setup
-
-```bash
-# 1. Clone the repository
 git clone https://github.com/charleswereangoye/chronos-v1.git
 cd chronos-v1
 
-# 2. Install dependencies with uv (https://docs.astral.sh/uv/)
-#    `bot` installs every agent the Telegram bot loads today.
-#    Single agents: --extra markets | jobs | social | media
+# 1. Install. `bot` = every agent; or pick groups: --extra markets --extra jobs ...
 uv sync --extra bot
+uv run playwright install --only-shell chromium   # the jobs and social agents render with it
 
-# 3. Install the headless browser (jobs and social agents)
-uv run playwright install --only-shell chromium
+# 2. Configure
+cp .env.example .env                               # keys: see "Settings" below
+cp config/profile.example.toml config/profile.toml # who Chronos works for
 
-# 4. Launch the Orchestrator
+# 3. Check: lists what's ready and what's missing, without printing any key
+uv run python -m core.doctor
+
+# 4. Run, then send /start to your bot in Telegram
 uv run python orchestrator/telegram_orchestrator.py
 ```
 
-### 5.5 Dockerized Deployment
+The minimum `.env` is `TELEGRAM_BOT_TOKEN`, `OWNER_TELEGRAM_ID` (your numeric Telegram ID: the bot answers no one else) and one AI key, for example `GEMINI_API_KEY`. Start with `DRY_RUN=true` to see what would be published without publishing it.
 
-For robust, persistent execution in production environments:
-
-```bash
-# Build the images and start the daemon services
-docker-compose up -d --build
-
-# Monitor operational logs
-docker-compose logs -f chronos_bot
-```
-
-### 5.6 Session State Management
-To enable secure distribution network bypasses without exposing raw credentials:
-1. Export active browser session cookies in standard JSON format.
-2. Deploy the cookie manifest to the secured state directory: `agents/social_agent/state/state.json`.
-
----
-
-## 6. Testing & Quality Assurance
-
-Chronos maintains a robust test suite to validate core workflows and API integrations. Ensure the virtual environment is active before running tests.
+## Run with Docker or Podman
 
 ```bash
-# Execute unit and integration tests
-pytest test_*.py -v
+docker compose up -d --build        # or: podman-compose up -d --build
+docker compose logs -f chronos_bot
 ```
 
----
-
-## 7. License and Governance
-
-This project is licensed under the **MIT License**. See the `LICENSE` file for full details. 
+The image installs the `bot` group. To add others, set the build argument, e.g. `EXTRAS="bot models"`. Your `.env`, `config/` and `data/` are mounted from the host, so settings and history stay outside the image.
 
 ---
 
-*Designed and engineered for scalability, security, and continuous autonomous operation.*
+## Settings
+
+| File | What it holds | In git? |
+|---|---|---|
+| `.env` | Keys and switches (see `.env.example`, which documents each one) | no |
+| `config/profile.toml` | You: contact details, career history, chat personas, data sources, agents switched off (`[agents] disabled = ["social"]`) | no |
+| `config/llm.toml` → `config/llm.local.toml` | AI providers, models, order per task, daily call budget per agent | the shared file only |
+| `config/markets.toml` → `config/markets.local.toml` | Symbols and how to size them (broker contract sizes differ: override yours), account currency, price source | the shared file only |
+| `config/strategy.example.toml` → `config/strategy.toml` | Your trading strategy as settings, including the scan windows. The example is the author's SMC model | the example only |
+| `config/models.toml` | The optional small models, pinned and checksummed | yes |
+
+Local files override the shared ones key by key, so you only write what you change.
+
+## Telegram commands
+
+| Command | |
+|---|---|
+| `/start` | the main menu |
+| `/briefing` | the Daily Briefing |
+| `/check_market SYMBOL` | a market scan, e.g. `/check_market EURUSD` |
+| `/check_entry ...` | is this trade good? e.g. `/check_entry XAUUSD buy 2650 sl 2645 tp 2665` |
+| `/journal` | how past setups played out |
+| `/drafts` | reopen a social draft waiting for review |
+| `/clip` | the media toolkit |
+| `/tailor_cv` | tailor your CV to a job |
+| `/cancel` | leave the current step |
+
+## Optional small models
+
+Small models run on your CPU, cost nothing per call and work offline. Each is optional: without it, Chronos falls back to rules or the AI provider and says so in the log. Nothing downloads on its own (unless `CHRONOS_AUTO_DOWNLOAD_MODELS=true`), and every file is checked against its checksum.
+
+| Model | Does | Install |
+|---|---|---|
+| `prompt_injection` (bert-tiny, Apache-2.0, 5 MB) | catches hidden instructions in web pages and email | `uv sync --extra bot --extra models` then `uv run python -m core.models download prompt_injection` |
+| `job_relevance` (all-MiniLM-L6-v2, Apache-2.0, 24 MB) | ranks job listings against your profile | `--extra models`, then `download job_relevance` |
+| `voice_notes` (Whisper tiny, MIT, 78 MB + ~60 MB packages) | transcribes voice notes on your machine | `--extra voice`, then `download voice_notes` |
+| OCR (RapidOCR, Apache-2.0, ~89 MB of packages, models included) | reads text in photos | `--extra ocr` |
+
+Install several at once with `uv sync --extra bot --extra models --extra voice --extra ocr`. **Always list every group you use**: `uv sync` removes packages from groups you leave out.
+
+---
+
+## Safety and privacy
+
+- **Owner only.** The bot ignores everyone but `OWNER_TELEGRAM_ID`, in a private chat.
+- **Approval before anything leaves.** Posts, reels, replies and trade ideas are drafts in a local database until you approve them. Nothing is emailed.
+- **Analysis, not advice.** The markets agent never connects to a broker. Its levels come from code; the AI only explains them.
+- **Outside text is untrusted.** Web pages, job listings, news, posts on X, emails and calendar titles are screened for prompt injection, and personal details in email (phone, card and account numbers, codes) are masked before any AI sees them.
+- **Read-only inbox and calendar.** IMAP is opened with EXAMINE and messages fetched with PEEK: nothing is marked read.
+- **Your data stays local.** Drafts, runs, the journal and AI call logs live in `data/chronos.db` (readable only by you). Back up by copying `data/`.
+
+### Platform rules
+
+Facebook and Instagram use the official Meta Graph API. Posting to X and refreshing from LinkedIn use your logged-in session (cookies): this is **opt-in and against those platforms' terms**, and they can lock or ban the account. It works for the author; decide for your own account. Leave the X and LinkedIn settings empty to keep them off.
+
+---
+
+## Build on it
+
+- **Add an agent:** [docs/WRITING_AN_AGENT.md](docs/WRITING_AN_AGENT.md): a folder with an `agent.toml` appears in the menu and the doctor automatically.
+- **Contribute:** [CONTRIBUTING.md](CONTRIBUTING.md) and the rules in [docs/ENGINEERING_STANDARDS.md](docs/ENGINEERING_STANDARDS.md).
+- **What changed:** [CHANGELOG.md](CHANGELOG.md).
+
+```bash
+uv run ruff check .                  # lint
+uv run pytest -q                     # tests (no test touches a real account or API)
+uv run python -m core.prompts check  # every prompt change has a new version
+uv run python -m core.evals          # the prompts' test sets (add --live to run them on the real AI)
+```
+
+## License
+
+MIT. See [LICENSE](LICENSE). Security issues: [SECURITY.md](SECURITY.md).
