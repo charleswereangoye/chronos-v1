@@ -244,7 +244,7 @@
 <script>
 const base = location.pathname.replace(/\/$/, "");
 let S = null, step = 0, edits = {}, disabled = new Set(), visited = new Set([0]), clearing = new Set(), replacing = new Set();
-let P = null, pDirty = false, mode = "setup";  // P: the profile being edited; mode: "setup" (first run) or "settings"
+let P = null, pDirty = false, mode = "setup", D = null;  // D: login sessions and chat memory (Data page)  // P: the profile being edited; mode: "setup" (first run) or "settings"
 
 const ICON = {
   check: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
@@ -282,6 +282,7 @@ function steps() {
   list.push({ id: "agents", title: mode === "settings" ? "Agents" : "Choose agents" });
   list.push({ id: "profile", title: "Your profile" });
   for (const s of S.sections.filter(s => s.agent)) list.push({ ...s, off: disabled.has(s.agent) });
+  list.push({ id: "data", title: "Data" });
   list.push({ id: "finish", title: mode === "settings" ? "Review" : "Review and finish" });
   return list;
 }
@@ -352,6 +353,8 @@ function render() {
       <div class="callout" style="margin-top:20px">${ICON.info}<span>To add your own agent, put a folder with an <code>agent.toml</code> in <code>agents/</code>. It shows up here.</span></div>`;
   } else if (cur.id === "profile") {
     m.innerHTML = profileView();
+  } else if (cur.id === "data") {
+    m.innerHTML = dataView();
   } else if (cur.id === "finish") {
     m.innerHTML = header("Almost done", "Review and finish", missingRequired().length
       ? "A few required settings are still empty. The bot won't start without them."
@@ -509,6 +512,63 @@ function profileView() {
     ${listBlock("career.projects", "The ones you'd like on a CV. GitHub adds your newer repositories.")}
     ${listBlock("career.education", "Degrees, diplomas and certificates.")}
     ${personasBlock()}</div>`;
+}
+
+// ---- data: login sessions and chat memory -------------------------------------------------------------
+function sessionCard(name, x) {
+  const enabled = !disabled.has(x.agent);
+  return `<div class="card">
+    <div class="key-head"><label>${esc(x.label)}</label>
+      ${x.saved ? `<span class="tag set">${ICON.check}Saved ${esc(x.updated)}</span>` : '<span class="tag">Not set</span>'}
+      ${enabled ? "" : '<span class="tag">Agent off</span>'}</div>
+    <div class="field">
+      <div class="saved-value"><span class="dots" aria-hidden="true">${x.saved ? "•".repeat(12) : ""}</span>
+        <span class="saved-note">${x.saved ? "Saved in data/secrets" : "No cookies uploaded"}</span></div>
+      <label class="btn" for="up_${name}" tabindex="0" onkeydown="if (event.key === 'Enter') this.click()">${x.saved ? "Replace" : "Upload"}</label>
+      <input id="up_${name}" type="file" accept=".json,application/json" hidden onchange="uploadSession('${name}', this)">
+      ${x.saved ? `<button class="btn ghost" onclick="removeSession('${name}')">Remove</button>` : ""}
+    </div>
+    <div class="status" id="m_${name}" aria-live="polite"></div>
+    <details class="how"><summary>${ICON.chevron}How to get this</summary><ol>
+      <li>In your browser, log in to ${esc(x.site)}.</li>
+      <li>With a cookie-export extension (for example Cookie-Editor), export the cookies for ${esc(x.site)} as JSON.</li>
+      <li>Upload the file here, then delete your downloaded copy. It works like your password.</li></ol></details>
+  </div>`;
+}
+
+function dataView() {
+  const s = D.sessions;
+  return header("Data", "Logins and memory",
+      "Logins the agents use, and what the chat assistant remembers. Changes here apply as soon as you confirm them.") +
+    `<div class="callout" style="margin-bottom:12px">${ICON.info}<span>Login cookies are stored in <code>data/secrets</code>, readable only by you. This page never shows their contents. Posting to X and reading LinkedIn this way is against those sites' terms; see the README.</span></div>
+    <div class="stack">${sessionCard("x_cookies", s.x_cookies)}${sessionCard("linkedin_cookies", s.linkedin_cookies)}
+    <div class="card ready"><span class="state-ic ${D.chat_messages ? "ok" : "off"}">${D.chat_messages ? ICON.check : ICON.minus}</span>
+      <div><b>Chat memory</b><p>${D.chat_messages ? `${D.chat_messages} recent messages are remembered, so the assistant can follow the conversation. Only text is kept.` : "Nothing remembered yet."}</p></div>
+      <button class="btn" onclick="clearChat()" ${D.chat_messages ? "" : "disabled"}>Clear memory</button></div></div>`;
+}
+
+async function refreshData() { D = await api("/api/data"); }
+
+async function uploadSession(name, input) {
+  const file = input.files[0], el = $("m_" + name);
+  input.value = "";
+  if (!file) return;
+  if (file.size > 200000) { el.className = "status bad"; el.innerHTML = '<span class="pip"></span>That file is too large for a cookie export.'; return; }
+  const r = await fetch(base + "/api/session", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, content: await file.text() }) });
+  const j = await r.json();
+  if (!r.ok) { el.className = "status bad"; el.innerHTML = `<span class="pip"></span>${esc(j.error)}`; return; }
+  await refreshData(); render(); toast(`Saved ${j.cookies} ${j.cookies === 1 ? "cookie" : "cookies"}. Delete the file you downloaded.`);
+}
+
+async function removeSession(name) {
+  if (!confirm(`Remove the saved ${D.sessions[name].label} cookies? The agent stops using that login until you upload new ones.`)) return;
+  await api("/api/session-remove", { name }); await refreshData(); render(); toast("Removed");
+}
+
+async function clearChat() {
+  if (!confirm("Clear the chat assistant's memory? It forgets the recent conversation. This can't be undone.")) return;
+  const r = await api("/api/chat-clear", {}); await refreshData(); render(); toast(`Cleared ${r.removed} ${r.removed === 1 ? "message" : "messages"}`);
 }
 
 function feature(icon, title, text) {
@@ -715,7 +775,7 @@ async function finish() {
 }
 
 (async () => {
-  [S] = await Promise.all([api("/api/state"), loadProfile()]);
+  [S] = await Promise.all([api("/api/state"), loadProfile(), refreshData()]);
   disabled = new Set(S.agents.filter(a => !a.enabled).map(a => a.name));
   // Already set up: this is Settings, a place you come back to, not a first-run wizard.
   if (!missingRequired().length && S.sections.find(s => s.id === "ai").keys.some(k => k.set)) {
