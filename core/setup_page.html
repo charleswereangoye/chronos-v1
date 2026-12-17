@@ -80,6 +80,8 @@
     transition: border-color .15s;
   }
   .input input::placeholder { color: var(--faint); }
+  .input input:disabled { opacity: .6; cursor: not-allowed; }
+  .where { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
   .input input:hover { border-color: #3D475C; }
   .input input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
   .input .eye { position: absolute; right: 4px; top: 4px; width: 32px; height: 32px; border: 0; background: none; color: var(--muted); border-radius: 6px; cursor: pointer; display: grid; place-items: center; }
@@ -144,6 +146,8 @@
   .state-ic.ok { background: rgba(34, 197, 94, .12); color: var(--ok); }
   .state-ic.bad { background: rgba(245, 158, 11, .12); color: var(--warn); }
   .state-ic.off { background: var(--panel-2); color: var(--faint); }
+  .card.ready { display: flex; align-items: center; gap: 14px; }
+  .card.ready div { flex: 1; } .card.ready p { margin: 2px 0 0; color: var(--muted); font-size: 13.5px; }
   .callout { display: flex; gap: 12px; padding: 14px 16px; border-radius: var(--r-sm); background: var(--panel-2); border: 1px solid var(--line); color: var(--muted); font-size: 13.5px; }
   .callout svg { color: var(--accent-text); margin-top: 2px; }
   .cmd { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-sm); margin-top: 10px; }
@@ -254,9 +258,16 @@ function render() {
   let next = "Continue";
 
   if (cur.id === "welcome") {
-    m.innerHTML = header("Get started", "Set up Chronos",
-      "Connect your Telegram bot, pick the agents you want and add their keys. It takes about ten minutes. Everything optional can be skipped and added later.") +
-      `<div class="grid-2">
+    const ready = !missingRequired().length && S.sections.find(s => s.id === "ai").keys.some(k => k.set);
+    const saved = S.sections.flatMap(s => s.keys).filter(k => k.set).length;
+    m.innerHTML = (ready
+      ? header("Already set up", "Chronos is set up",
+        `${saved} settings are saved and every required one is there. Nothing changes unless you edit something and continue, so it's safe to look around.`) +
+        `<div class="card ready"><span class="state-ic ok">${ICON.check}</span><div><b>Ready to run</b><p>Check a key with its Test button, or open Review to see everything at once.</p></div>
+         <button class="btn" onclick="go(steps().length - 1)">Review</button></div>`
+      : header("Get started", "Set up Chronos",
+        "Connect your Telegram bot, pick the agents you want and add their keys. It takes about ten minutes. Everything optional can be skipped and added later.")) +
+      `<div class="grid-2"${ready ? ' style="margin-top:12px"' : ""}>
         ${feature(ICON.bot, "Telegram bot", "Your private bot. It answers only your Telegram account.")}
         ${feature(ICON.key, "One AI key", "Gemini has a free tier and is enough to run every agent.")}
         ${feature(ICON.grid, "Only the agents you want", "Switched-off agents disappear from the bot menu.")}
@@ -274,7 +285,7 @@ function render() {
     m.innerHTML = header("Almost done", "Review and finish", missingRequired().length
       ? "A few required settings are still empty. The bot won't start without them."
       : "Everything required is set. Save, then start Chronos.") + summary(list) +
-      `<div class="card" style="margin-top:12px"><b>Start Chronos</b><p style="color:var(--muted);margin:4px 0 0;font-size:13.5px">Then send /start to your bot in Telegram.</p>
+      `<div class="card" style="margin-top:12px"><b>Start Chronos</b><p style="color:var(--muted);margin:4px 0 0;font-size:13.5px">Then send /start to your bot in Telegram. Already running? Restart it to use new or changed keys. Switching agents on or off works straight away.</p>
         ${cmd("uv run python orchestrator/telegram_orchestrator.py")}${cmd("uv run python -m core.doctor")}</div>`;
     next = "Save and finish";
   } else if (cur.off) {
@@ -284,8 +295,9 @@ function render() {
     next = "Skip";
   } else {
     const req = cur.keys.filter(k => k.required).length;
-    m.innerHTML = header(cur.agent ? "Agent" : "Required", cur.title, esc(cur.about) +
-      (req ? "" : " Every setting here is optional.")) +
+    const eyebrow = cur.agent ? "Agent" : cur.id === "ai" ? "Required: one key" : "Required";
+    m.innerHTML = header(eyebrow, plain(cur.title), esc(cur.about) +
+      (req || cur.id === "ai" ? "" : " Every setting here is optional.")) +
       `<div class="stack">${cur.keys.map(keyCard).join("")}</div>`;
   }
 
@@ -318,18 +330,29 @@ function keyCard(k) {
   const tags = (k.set && !removing ? `<span class="tag set">${ICON.check}Saved</span>` : "") +
     (k.required ? '<span class="tag req">Required</span>' : '<span class="tag">Optional</span>');
   const val = edits[k.name] ?? (k.secret ? "" : k.value);
-  const ph = removing ? "Will be removed when you continue" : k.set && k.secret ? "Saved. Type a new value to replace it" : k.placeholder;
+  const elsewhere = (k.saved_as || []).filter(n => n !== k.name);  // saved under another name Chronos reads
+  const ph = k.locked ? "Saved in .env under other names (see below)" : removing ? "Will be removed when you continue"
+    : k.set && k.secret ? "Saved. Type a new value to replace it" : k.placeholder;
+  const where = !elsewhere.length ? "" : k.locked
+    ? `Saved in <code>.env</code> as ${names(elsewhere)}. Chronos uses those, so a key typed here would be ignored: change them in <code>.env</code>. Test checks the first one.`
+    : `Saved as ${names(elsewhere)}, an older name that still works. A value typed here takes its place.`;
   return `<div class="card">
     <div class="key-head"><label for="f_${k.name}">${esc(k.label)}</label>${tags}</div>
     <div class="field"><div class="input">
-      <input id="f_${k.name}" type="${k.secret ? "password" : "text"}" autocomplete="off" spellcheck="false" placeholder="${esc(ph)}" value="${esc(val)}" oninput="edit('${k.name}', this.value)">
-      ${k.secret ? `<button class="eye" type="button" aria-label="Show value" onclick="reveal('${k.name}', this)">${ICON.eye}</button>` : ""}
+      <input id="f_${k.name}" type="${k.secret ? "password" : "text"}" autocomplete="off" spellcheck="false" placeholder="${esc(ph)}" value="${esc(val)}" ${k.locked ? "disabled" : ""} oninput="edit('${k.name}', this.value)">
+      ${k.secret && !k.locked ? `<button class="eye" type="button" aria-label="Show value" onclick="reveal('${k.name}', this)">${ICON.eye}</button>` : ""}
     </div>${k.test ? `<button class="btn" onclick="test('${k.name}')">Test</button>` : ""}</div>
     <div class="status" id="m_${k.name}" aria-live="polite">${pending ? '<span class="pip"></span>Not saved yet' : ""}</div>
-    ${k.set && !k.required ? `<div style="margin-top:8px"><button class="btn link" onclick="removeKey('${k.name}')">${removing ? "Keep this value" : "Remove saved value"}</button></div>` : ""}
+    ${where ? `<p class="where">${where}</p>` : ""}
+    ${k.set && !k.required && !elsewhere.length ? `<div style="margin-top:8px"><button class="btn link" onclick="removeKey('${k.name}')">${removing ? "Keep this value" : "Remove saved value"}</button></div>` : ""}
     ${k.how && k.how.length ? `<details class="how"><summary>${ICON.chevron}How to get this</summary><ol>${k.how.map(h => `<li>${esc(h)}</li>`).join("")}</ol>
       ${k.link ? `<a class="ext" href="${esc(k.link)}" target="_blank" rel="noopener noreferrer">Open ${esc(new URL(k.link).hostname.replace(/^www\./, ""))} ${ICON.external}</a>` : ""}</details>` : ""}
   </div>`;
+}
+
+function names(list) {
+  return list.length > 2 ? `<code>${esc(list[0])}</code> to <code>${esc(list[list.length - 1])}</code> (${list.length} keys)`
+    : list.map(n => `<code>${esc(n)}</code>`).join(" and ");
 }
 
 function summary(list) {
