@@ -210,3 +210,20 @@ def test_test_button_checks_the_saved_key_chronos_uses(monkeypatch):
     env = {"GEMINI_API_KEY": "plain", "GEMINI_API_KEY_1": "numbered"}
     assert setup.run_test("GEMINI_API_KEY", "", env) == (True, "ok")
     assert seen == ["numbered"]  # the one the AI gateway would actually use
+
+
+def test_page_colours_come_only_from_the_theme_tokens():
+    import re
+
+    page = setup.PAGE.read_text(encoding="utf-8")
+    style = page[page.index("<style>"):page.index("</style>")]
+    tokens = style[style.index(":root {"):style.index("}", style.index(":root {")) + 1]
+    rest = style.replace(tokens, "")
+    assert "--accent: #D4A64A" in tokens  # brass
+    assert not re.findall(r"#[0-9A-Fa-f]{3,8}\b|rgba?\(", rest), "use a token, not a colour"
+    assert "data-theme" not in page  # one theme, no switcher
+
+
+def test_saved_secrets_render_as_filled_not_as_an_empty_box():
+    page = setup.PAGE.read_text(encoding="utf-8")
+    assert "saved-value" in page and "replaceKey(" in page and "Saved in .env" in page

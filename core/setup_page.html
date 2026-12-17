@@ -6,12 +6,16 @@
 <title>Chronos setup</title>
 <link rel="icon" type="image/png" href="brand/favicon-32.png">
 <style>
+  /* Brass on graphite: 60% background, 30% panels and text, 10% accent. Warnings are orange
+     so they stay distinct from the brass accent. Nothing below uses a colour directly. */
   :root {
-    --bg: #0E1117; --panel: #1A2130; --panel-2: #141A26; --line: #262E3D; --line-2: #313A4C;
-    --text: #E6E8EB; --muted: #8B93A1; --faint: #5F6878;
-    --accent: #8350FF; --accent-hover: #9670FF; --accent-ink: #FFFFFF; --accent-soft: rgba(131, 80, 255, .14);
-    --accent-text: #A78BFA; /* the logo violet, lightened so small text stays readable on the dark background */
-    --ok: #22C55E; --bad: #EF4444; --warn: #F59E0B;
+    --bg: #0F1012; --panel: #18191D; --panel-2: #121316; --line: #26282E; --line-2: #33363D;
+    --text: #EDEDEF; --muted: #9A9BA3; --faint: #62646C;
+    --accent: #D4A64A; --accent-hover: #E0B65E; --accent-ink: #1A1405; --accent-text: #E3BD6E;
+    --ok: #3FB97F; --bad: #EF5A5A; --warn: #F08A3C;
+    --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+    --line-hover: #43464F; --hover: color-mix(in srgb, var(--text) 4%, transparent);
+    --shadow: rgba(0, 0, 0, .35); --white: #FFFFFF;
     --r: 12px; --r-sm: 8px;
   }
   * { box-sizing: border-box; }
@@ -31,10 +35,10 @@
 
   /* Rail */
   .rail { background: var(--panel-2); border-right: 1px solid var(--line); padding: 28px 20px; display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh; }
-  .brand { display: flex; align-items: center; gap: 10px; padding: 0 8px 28px; }
-  .brand img { width: 32px; height: 32px; display: block; }
-  .brand b { font-size: 15px; letter-spacing: .2px; }
-  .brand span { display: block; font-size: 12px; color: var(--muted); font-weight: 400; }
+  .brand { padding: 0 8px 28px; }
+  .wordmark { display: flex; align-items: flex-end; color: var(--text); font-size: 30px; line-height: 1; font-weight: 750; letter-spacing: -.6px; }
+  .wordmark .c { width: .86em; height: .86em; color: var(--accent); margin-right: .015em; transform: translateY(-.02em); }
+  .sub { margin: 10px 0 0 2px; font-size: 11px; font-weight: 600; letter-spacing: 2.4px; text-transform: uppercase; color: var(--muted); }
   .progress { margin: 0 8px 20px; }
   .progress .bar { height: 4px; background: var(--line); border-radius: 4px; overflow: hidden; }
   .progress .bar i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .3s ease; }
@@ -45,7 +49,7 @@
     padding: 9px 8px; border: 0; border-radius: var(--r-sm); background: none; color: var(--muted);
     font: inherit; cursor: pointer;
   }
-  .steps button:hover { background: rgba(255, 255, 255, .03); color: var(--text); }
+  .steps button:hover { background: var(--hover); color: var(--text); }
   .steps .dot { width: 24px; height: 24px; border-radius: 50%; border: 1.5px solid var(--line-2); display: grid; place-items: center; font-size: 11.5px; font-weight: 600; color: var(--muted); }
   .steps .done .dot { background: var(--accent-soft); border-color: transparent; color: var(--accent-text); }
   .steps .current button { background: var(--panel); color: var(--text); }
@@ -69,8 +73,8 @@
   .key-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
   .key-head label { font-weight: 600; }
   .tag { font-size: 11.5px; font-weight: 500; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--line-2); color: var(--muted); }
-  .tag.req { color: var(--warn); border-color: rgba(245, 158, 11, .4); }
-  .tag.set { color: var(--ok); border-color: rgba(34, 197, 94, .4); display: inline-flex; align-items: center; gap: 4px; }
+  .tag.req { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
+  .tag.set { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); display: inline-flex; align-items: center; gap: 4px; }
   .key-head .tag:first-of-type { margin-left: auto; }
   .field { display: flex; gap: 8px; }
   .input { flex: 1; position: relative; }
@@ -81,11 +85,14 @@
   }
   .input input::placeholder { color: var(--faint); }
   .input input:disabled { opacity: .6; cursor: not-allowed; }
+  .saved-value { flex: 1; height: 40px; display: flex; align-items: center; gap: 12px; padding: 0 12px; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--panel-2); }
+  .saved-value .dots { letter-spacing: 2px; color: var(--text); font-size: 13px; }
+  .saved-value .saved-note { margin-left: auto; font-size: 12px; color: var(--faint); }
   .where { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
-  .input input:hover { border-color: #3D475C; }
+  .input input:hover { border-color: var(--line-hover); }
   .input input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
   .input .eye { position: absolute; right: 4px; top: 4px; width: 32px; height: 32px; border: 0; background: none; color: var(--muted); border-radius: 6px; cursor: pointer; display: grid; place-items: center; }
-  .input .eye:hover { color: var(--text); background: rgba(255, 255, 255, .04); }
+  .input .eye:hover { color: var(--text); background: var(--hover); }
   .status { display: flex; align-items: center; gap: 8px; min-height: 20px; margin-top: 10px; font-size: 13px; color: var(--muted); }
   .status:empty { display: none; }
   .status .pip { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
@@ -108,7 +115,7 @@
 
   /* Buttons */
   .btn { height: 40px; padding: 0 16px; border-radius: var(--r-sm); border: 1px solid var(--line-2); background: transparent; color: var(--text); font: inherit; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; transition: background .15s, border-color .15s; }
-  .btn:hover { background: rgba(255, 255, 255, .04); border-color: #3D475C; }
+  .btn:hover { background: var(--hover); border-color: var(--line-hover); }
   .btn:disabled { opacity: .4; cursor: default; }
   .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
   .btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
@@ -121,7 +128,7 @@
   .agents { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
   .agent { display: flex; gap: 16px; align-items: flex-start; transition: border-color .15s, opacity .15s; }
   .agent.is-off { opacity: .55; }
-  .agent.is-on { border-color: rgba(131, 80, 255, .45); }
+  .agent.is-on { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
   .agent h3 { margin: 0 0 4px; font-size: 14.5px; font-weight: 600; }
   .agent p { margin: 0; color: var(--muted); font-size: 13px; }
   .agent .needs { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 6px; }
@@ -130,7 +137,7 @@
   .switch { position: relative; width: 40px; height: 22px; flex: none; margin-top: 2px; border: 0; padding: 0; border-radius: 22px; background: var(--line-2); cursor: pointer; transition: background .2s; }
   .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--text); transition: transform .2s; }
   .switch[aria-checked="true"] { background: var(--accent); }
-  .switch[aria-checked="true"]::after { transform: translateX(18px); background: #fff; }
+  .switch[aria-checked="true"]::after { transform: translateX(18px); background: var(--white); }
 
   /* Welcome / summary */
   .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -143,8 +150,8 @@
   .summary-row .name { font-weight: 500; }
   .summary-row .meta { margin-left: auto; color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 8px; }
   .state-ic { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; flex: none; }
-  .state-ic.ok { background: rgba(34, 197, 94, .12); color: var(--ok); }
-  .state-ic.bad { background: rgba(245, 158, 11, .12); color: var(--warn); }
+  .state-ic.ok { background: color-mix(in srgb, var(--ok) 12%, transparent); color: var(--ok); }
+  .state-ic.bad { background: color-mix(in srgb, var(--warn) 12%, transparent); color: var(--warn); }
   .state-ic.off { background: var(--panel-2); color: var(--faint); }
   .card.ready { display: flex; align-items: center; gap: 14px; }
   .card.ready div { flex: 1; } .card.ready p { margin: 2px 0 0; color: var(--muted); font-size: 13.5px; }
@@ -154,11 +161,11 @@
   .cmd code { background: none; border: 0; padding: 0; }
 
   /* Action bar */
-  .actions { position: sticky; bottom: 0; background: rgba(14, 17, 23, .92); backdrop-filter: blur(8px); border-top: 1px solid var(--line); }
+  .actions { position: sticky; bottom: 0; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(8px); border-top: 1px solid var(--line); }
   .actions .inner { max-width: 860px; padding: 14px 56px; display: flex; align-items: center; gap: 12px; }
   .actions .hint { color: var(--faint); font-size: 12.5px; margin-right: auto; }
 
-  .toast { position: fixed; right: 24px; bottom: 84px; background: var(--panel); border: 1px solid var(--line-2); border-radius: var(--r-sm); padding: 10px 14px; display: flex; gap: 10px; align-items: center; font-size: 13px; box-shadow: 0 8px 24px rgba(0, 0, 0, .35); transform: translateY(8px); opacity: 0; transition: .2s; pointer-events: none; }
+  .toast { position: fixed; right: 24px; bottom: 84px; background: var(--panel); border: 1px solid var(--line-2); border-radius: var(--r-sm); padding: 10px 14px; display: flex; gap: 10px; align-items: center; font-size: 13px; box-shadow: 0 8px 24px var(--shadow); transform: translateY(8px); opacity: 0; transition: .2s; pointer-events: none; }
   .toast.show { transform: none; opacity: 1; }
   .toast svg { color: var(--ok); }
 
@@ -174,11 +181,18 @@
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <mask id="mark-cut"><rect width="100" height="100" fill="#fff"/><rect x="62" y="35.2" width="40" height="28.3" fill="#000"/></mask>
+  <symbol id="mark" viewBox="0 0 100 100"><g fill="currentColor">
+    <path mask="url(#mark-cut)" fill-rule="evenodd" d="M50 6a44 44 0 1 1 0 88a44 44 0 1 1 0-88Zm0 14.2a29.8 29.8 0 1 0 0 59.6a29.8 29.8 0 1 0 0-59.6Z"/>
+    <circle cx="51" cy="51" r="5.1"/></g>
+    <path d="M34.6 33.8 45 44.3" stroke="currentColor" stroke-width="7.2" stroke-linecap="round" fill="none"/></symbol>
+</defs></svg>
 <div class="app">
   <aside class="rail">
     <div class="brand">
-      <img src="brand/chronos-icon.png" alt="" width="32" height="32">
-      <div><b>Chronos</b><span>Setup</span></div>
+      <div class="wordmark" role="img" aria-label="Chronos"><svg class="c" aria-hidden="true"><use href="#mark"/></svg><span aria-hidden="true">hronos</span></div>
+      <div class="sub">Setup</div>
     </div>
     <div class="progress"><div class="bar"><i id="bar"></i></div><small id="progress-text"></small></div>
     <ol class="steps" id="steps" aria-label="Setup steps"></ol>
@@ -192,7 +206,7 @@
 <div class="toast" id="toast" role="status"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span id="toast-text"></span></div>
 <script>
 const base = location.pathname.replace(/\/$/, "");
-let S = null, step = 0, edits = {}, disabled = new Set(), visited = new Set([0]), clearing = new Set();
+let S = null, step = 0, edits = {}, disabled = new Set(), visited = new Set([0]), clearing = new Set(), replacing = new Set();
 
 const ICON = {
   check: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
@@ -336,12 +350,18 @@ function keyCard(k) {
   const where = !elsewhere.length ? "" : k.locked
     ? `Saved in <code>.env</code> as ${names(elsewhere)}. Chronos uses those, so a key typed here would be ignored: change them in <code>.env</code>. Test checks the first one.`
     : `Saved as ${names(elsewhere)}, an older name that still works. A value typed here takes its place.`;
+  const sealed = k.set && k.secret && !k.locked && !removing && !replacing.has(k.name);  // saved: show it as filled
+  const field = sealed
+    ? `<div class="field"><div class="saved-value" id="f_${k.name}" role="textbox" aria-readonly="true" aria-label="${esc(k.label)}, saved">
+         <span class="dots" aria-hidden="true">${"\u2022".repeat(12)}</span><span class="saved-note">Saved in .env</span></div>
+       <button class="btn" onclick="replaceKey('${k.name}')">Replace</button>${k.test ? `<button class="btn" onclick="test('${k.name}')">Test</button>` : ""}</div>`
+    : null;
   return `<div class="card">
     <div class="key-head"><label for="f_${k.name}">${esc(k.label)}</label>${tags}</div>
-    <div class="field"><div class="input">
+    ${field ?? `<div class="field"><div class="input">
       <input id="f_${k.name}" type="${k.secret ? "password" : "text"}" autocomplete="off" spellcheck="false" placeholder="${esc(ph)}" value="${esc(val)}" ${k.locked ? "disabled" : ""} oninput="edit('${k.name}', this.value)">
       ${k.secret && !k.locked ? `<button class="eye" type="button" aria-label="Show value" onclick="reveal('${k.name}', this)">${ICON.eye}</button>` : ""}
-    </div>${k.test ? `<button class="btn" onclick="test('${k.name}')">Test</button>` : ""}</div>
+    </div>${replacing.has(k.name) ? `<button class="btn ghost" onclick="keepKey('${k.name}')">Cancel</button>` : ""}${k.test ? `<button class="btn" onclick="test('${k.name}')">Test</button>` : ""}</div>`}
     <div class="status" id="m_${k.name}" aria-live="polite">${pending ? '<span class="pip"></span>Not saved yet' : ""}</div>
     ${where ? `<p class="where">${where}</p>` : ""}
     ${k.set && !k.required && !elsewhere.length ? `<div style="margin-top:8px"><button class="btn link" onclick="removeKey('${k.name}')">${removing ? "Keep this value" : "Remove saved value"}</button></div>` : ""}
@@ -390,6 +410,8 @@ function reveal(name, btn) {
   btn.setAttribute("aria-label", show ? "Hide value" : "Show value");
 }
 
+function replaceKey(name) { replacing.add(name); render(); $("f_" + name).focus(); }
+function keepKey(name) { replacing.delete(name); delete edits[name]; render(); }
 function removeKey(name) { clearing.has(name) ? clearing.delete(name) : clearing.add(name); render(); }
 function toggle(name) { disabled.has(name) ? disabled.delete(name) : disabled.add(name); }
 function go(i) { step = i; render(); window.scrollTo({ top: 0 }); }
@@ -422,7 +444,7 @@ function payload() {
 
 async function persist() {
   const r = await api("/api/save", payload());
-  S = await api("/api/state"); edits = {}; clearing = new Set();
+  S = await api("/api/state"); edits = {}; clearing = new Set(); replacing = new Set();
   if (r.saved && r.saved.length) toast(r.saved.length === 1 ? "Saved 1 setting" : `Saved ${r.saved.length} settings`);
   return r;
 }
@@ -435,7 +457,7 @@ async function saveAndNext() {
 async function finish() {
   const btn = $("next"); btn.disabled = true;
   const r = await api("/api/finish", payload());
-  S = await api("/api/state"); edits = {}; clearing = new Set();
+  S = await api("/api/state"); edits = {}; clearing = new Set(); replacing = new Set();
   render();
   if (r.missing_required && r.missing_required.length) {
     toast("Saved. Some required settings are still empty.");
