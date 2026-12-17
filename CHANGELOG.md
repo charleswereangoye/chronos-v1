@@ -16,6 +16,12 @@ code, agents as plug-ins, one gateway for every AI call, and code (not the AI) b
   (`MARKETS_ACCOUNT_BALANCE` is preferred), and buttons on old cards keep working.
 - The install group `forex` is now `markets`.
 
+
+### Setup page
+
+- `uv run python -m core.setup` opens a local setup page: every key with where to get it and a Test button, and a switch per agent. Starting the bot before it's set up opens the page.
+- A switched-off agent leaves the Telegram menu at once (the profile is re-read when it changes), and its commands answer that it is off.
+
 ### Platform
 
 - **Plug-in agents:** each agent describes itself in `agents/<folder>/agent.toml`. The menu and the doctor read them; agents can be switched off in the profile.

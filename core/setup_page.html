@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chronos setup</title>
+<style>
+  :root {
+    --bg: #0E1117; --panel: #1A2130; --panel-2: #141A26; --line: #262E3D; --line-2: #313A4C;
+    --text: #E6E8EB; --muted: #8B93A1; --faint: #5F6878;
+    --accent: #14B8A6; --accent-ink: #04201D; --accent-soft: rgba(20, 184, 166, .12);
+    --ok: #22C55E; --bad: #EF4444; --warn: #F59E0B;
+    --r: 12px; --r-sm: 8px;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.55 Inter, "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  code { font: 12.5px/1 ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace; background: var(--panel-2); border: 1px solid var(--line); padding: 2px 6px; border-radius: 6px; color: var(--text); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  svg { flex: none; }
+
+  .app { display: grid; grid-template-columns: 280px 1fr; min-height: 100%; }
+
+  /* Rail */
+  .rail { background: var(--panel-2); border-right: 1px solid var(--line); padding: 28px 20px; display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh; }
+  .brand { display: flex; align-items: center; gap: 10px; padding: 0 8px 28px; }
+  .brand .mark { width: 30px; height: 30px; border-radius: 8px; background: var(--accent-soft); display: grid; place-items: center; color: var(--accent); }
+  .brand b { font-size: 15px; letter-spacing: .2px; }
+  .brand span { display: block; font-size: 12px; color: var(--muted); font-weight: 400; }
+  .progress { margin: 0 8px 20px; }
+  .progress .bar { height: 4px; background: var(--line); border-radius: 4px; overflow: hidden; }
+  .progress .bar i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .3s ease; }
+  .progress small { display: block; color: var(--muted); font-size: 12px; margin-top: 8px; }
+  .steps { list-style: none; margin: 0; padding: 0; overflow-y: auto; }
+  .steps button {
+    width: 100%; display: flex; align-items: center; gap: 12px; text-align: left;
+    padding: 9px 8px; border: 0; border-radius: var(--r-sm); background: none; color: var(--muted);
+    font: inherit; cursor: pointer;
+  }
+  .steps button:hover { background: rgba(255, 255, 255, .03); color: var(--text); }
+  .steps .dot { width: 24px; height: 24px; border-radius: 50%; border: 1.5px solid var(--line-2); display: grid; place-items: center; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+  .steps .done .dot { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
+  .steps .current button { background: var(--panel); color: var(--text); }
+  .steps .current .dot { border-color: var(--accent); color: var(--accent); }
+  .steps .off button { color: var(--faint); }
+  .steps .off .dot { border-style: dashed; }
+  .steps .tag { margin-left: auto; font-size: 11px; color: var(--faint); }
+  .rail .foot { margin-top: auto; padding: 16px 8px 0; color: var(--faint); font-size: 12px; display: flex; gap: 8px; align-items: flex-start; }
+
+  /* Main */
+  .main { display: flex; flex-direction: column; min-height: 100vh; }
+  .content { flex: 1; padding: 48px 56px 32px; max-width: 860px; width: 100%; }
+  .eyebrow { color: var(--accent); font-size: 12px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; margin: 0 0 8px; }
+  h1 { font-size: 26px; line-height: 1.25; margin: 0 0 8px; font-weight: 650; letter-spacing: -.2px; }
+  .lead { color: var(--muted); margin: 0 0 32px; max-width: 620px; font-size: 15px; }
+
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 20px 22px; }
+  .stack > * + * { margin-top: 12px; }
+
+  /* Key card */
+  .key-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .key-head label { font-weight: 600; }
+  .tag { font-size: 11.5px; font-weight: 500; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--line-2); color: var(--muted); }
+  .tag.req { color: var(--warn); border-color: rgba(245, 158, 11, .4); }
+  .tag.set { color: var(--ok); border-color: rgba(34, 197, 94, .4); display: inline-flex; align-items: center; gap: 4px; }
+  .key-head .tag:first-of-type { margin-left: auto; }
+  .field { display: flex; gap: 8px; }
+  .input { flex: 1; position: relative; }
+  .input input {
+    width: 100%; height: 40px; padding: 0 40px 0 12px; border-radius: var(--r-sm);
+    border: 1px solid var(--line-2); background: var(--bg); color: var(--text); font: inherit;
+    transition: border-color .15s;
+  }
+  .input input::placeholder { color: var(--faint); }
+  .input input:hover { border-color: #3D475C; }
+  .input input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .input .eye { position: absolute; right: 4px; top: 4px; width: 32px; height: 32px; border: 0; background: none; color: var(--muted); border-radius: 6px; cursor: pointer; display: grid; place-items: center; }
+  .input .eye:hover { color: var(--text); background: rgba(255, 255, 255, .04); }
+  .status { display: flex; align-items: center; gap: 8px; min-height: 20px; margin-top: 10px; font-size: 13px; color: var(--muted); }
+  .status:empty { display: none; }
+  .status .pip { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+  .status.ok { color: var(--ok); } .status.ok .pip { background: var(--ok); }
+  .status.bad { color: var(--bad); } .status.bad .pip { background: var(--bad); }
+  .status.busy .pip { background: var(--accent); animation: pulse 1s infinite; }
+  @keyframes pulse { 50% { opacity: .3; } }
+
+  details.how { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
+  details.how summary { cursor: pointer; color: var(--muted); font-size: 13px; list-style: none; display: inline-flex; align-items: center; gap: 6px; user-select: none; }
+  details.how summary::-webkit-details-marker { display: none; }
+  details.how summary:hover { color: var(--text); }
+  details.how summary svg { transition: transform .15s; }
+  details.how[open] summary svg { transform: rotate(90deg); }
+  details.how ol { margin: 12px 0 0; padding: 0; list-style: none; counter-reset: s; }
+  details.how li { counter-increment: s; position: relative; padding-left: 30px; color: var(--muted); font-size: 13.5px; }
+  details.how li + li { margin-top: 8px; }
+  details.how li::before { content: counter(s); position: absolute; left: 0; top: 1px; width: 20px; height: 20px; border-radius: 50%; background: var(--panel-2); border: 1px solid var(--line-2); font-size: 11px; display: grid; place-items: center; color: var(--text); }
+  .ext { display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; font-size: 13px; font-weight: 500; }
+
+  /* Buttons */
+  .btn { height: 40px; padding: 0 16px; border-radius: var(--r-sm); border: 1px solid var(--line-2); background: transparent; color: var(--text); font: inherit; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; transition: background .15s, border-color .15s; }
+  .btn:hover { background: rgba(255, 255, 255, .04); border-color: #3D475C; }
+  .btn:disabled { opacity: .4; cursor: default; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  .btn.primary:hover { background: #2DD4BF; border-color: #2DD4BF; }
+  .btn.ghost { border-color: transparent; color: var(--muted); }
+  .btn.ghost:hover { color: var(--text); }
+  .btn.link { height: auto; padding: 0; border: 0; color: var(--muted); font-size: 12.5px; font-weight: 400; }
+  .btn.link:hover { background: none; color: var(--bad); }
+
+  /* Agents */
+  .agents { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+  .agent { display: flex; gap: 16px; align-items: flex-start; transition: border-color .15s, opacity .15s; }
+  .agent.is-off { opacity: .55; }
+  .agent.is-on { border-color: rgba(20, 184, 166, .35); }
+  .agent h3 { margin: 0 0 4px; font-size: 14.5px; font-weight: 600; }
+  .agent p { margin: 0; color: var(--muted); font-size: 13px; }
+  .agent .needs { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { font-size: 11.5px; padding: 2px 8px; border-radius: 6px; background: var(--panel-2); border: 1px solid var(--line); color: var(--muted); }
+  .agent .body { flex: 1; min-width: 0; }
+  .switch { position: relative; width: 40px; height: 22px; flex: none; margin-top: 2px; border: 0; padding: 0; border-radius: 22px; background: var(--line-2); cursor: pointer; transition: background .2s; }
+  .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--text); transition: transform .2s; }
+  .switch[aria-checked="true"] { background: var(--accent); }
+  .switch[aria-checked="true"]::after { transform: translateX(18px); background: #fff; }
+
+  /* Welcome / summary */
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .feature { display: flex; gap: 14px; }
+  .feature .ic { width: 36px; height: 36px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; flex: none; }
+  .feature h3 { margin: 0 0 4px; font-size: 14px; }
+  .feature p { margin: 0; color: var(--muted); font-size: 13px; }
+  .summary-row { display: flex; align-items: center; gap: 14px; padding: 14px 0; }
+  .summary-row + .summary-row { border-top: 1px solid var(--line); }
+  .summary-row .name { font-weight: 500; }
+  .summary-row .meta { margin-left: auto; color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 8px; }
+  .state-ic { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; flex: none; }
+  .state-ic.ok { background: rgba(34, 197, 94, .12); color: var(--ok); }
+  .state-ic.bad { background: rgba(245, 158, 11, .12); color: var(--warn); }
+  .state-ic.off { background: var(--panel-2); color: var(--faint); }
+  .callout { display: flex; gap: 12px; padding: 14px 16px; border-radius: var(--r-sm); background: var(--panel-2); border: 1px solid var(--line); color: var(--muted); font-size: 13.5px; }
+  .callout svg { color: var(--accent); margin-top: 2px; }
+  .cmd { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-sm); margin-top: 10px; }
+  .cmd code { background: none; border: 0; padding: 0; }
+
+  /* Action bar */
+  .actions { position: sticky; bottom: 0; background: rgba(14, 17, 23, .92); backdrop-filter: blur(8px); border-top: 1px solid var(--line); }
+  .actions .inner { max-width: 860px; padding: 14px 56px; display: flex; align-items: center; gap: 12px; }
+  .actions .hint { color: var(--faint); font-size: 12.5px; margin-right: auto; }
+
+  .toast { position: fixed; right: 24px; bottom: 84px; background: var(--panel); border: 1px solid var(--line-2); border-radius: var(--r-sm); padding: 10px 14px; display: flex; gap: 10px; align-items: center; font-size: 13px; box-shadow: 0 8px 24px rgba(0, 0, 0, .35); transform: translateY(8px); opacity: 0; transition: .2s; pointer-events: none; }
+  .toast.show { transform: none; opacity: 1; }
+  .toast svg { color: var(--ok); }
+
+  @media (max-width: 900px) {
+    .app { grid-template-columns: 1fr; }
+    .rail { position: static; height: auto; padding: 20px; }
+    .steps { display: flex; gap: 4px; overflow-x: auto; }
+    .steps .label, .steps .tag, .rail .foot { display: none; }
+    .content, .actions .inner { padding-left: 20px; padding-right: 20px; }
+    .grid-2 { grid-template-columns: 1fr; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="rail">
+    <div class="brand">
+      <div class="mark" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
+      <div><b>Chronos</b><span>Setup</span></div>
+    </div>
+    <div class="progress"><div class="bar"><i id="bar"></i></div><small id="progress-text"></small></div>
+    <ol class="steps" id="steps" aria-label="Setup steps"></ol>
+    <div class="foot"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span>Runs only on this computer. Keys are saved to your <code>.env</code> and never shown again.</span></div>
+  </aside>
+  <div class="main">
+    <main class="content" id="main" aria-live="polite"><p class="lead">Loading</p></main>
+    <div class="actions"><div class="inner" id="actions"></div></div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span id="toast-text"></span></div>
+<script>
+const base = location.pathname.replace(/\/$/, "");
+let S = null, step = 0, edits = {}, disabled = new Set(), visited = new Set([0]), clearing = new Set();
+
+const ICON = {
+  check: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
+  alert: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 7v6M12 17h.01"/></svg>',
+  minus: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 12h12"/></svg>',
+  eye: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>',
+  eyeOff: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18M10.6 5.1A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a10 10 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>',
+  chevron: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>',
+  external: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
+  arrow: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
+  info: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>',
+  bot: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 4 3 11l6 2 2 6 3-4 5 4 2-15Z"/></svg>',
+  key: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M15 8l2 2"/></svg>',
+  grid: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
+  shield: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6l-8-3Z"/></svg>',
+};
+
+async function api(path, body) {
+  const r = await fetch(base + path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  return r.json();
+}
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const $ = id => document.getElementById(id);
+const plain = s => String(s ?? "").replace(/^[^\p{L}\p{N}]+/u, "").trim();  // menu labels start with an emoji
+
+
+function steps() {
+  const list = [{ id: "welcome", title: "Welcome" }];
+  for (const s of S.sections.filter(s => !s.agent)) list.push(s);
+  list.push({ id: "agents", title: "Choose agents" });
+  for (const s of S.sections.filter(s => s.agent)) list.push({ ...s, off: disabled.has(s.agent) });
+  list.push({ id: "finish", title: "Review and finish" });
+  return list;
+}
+
+function sectionComplete(s) {
+  return s.keys.filter(k => k.required).every(k => k.set) && (s.keys.some(k => k.required) || s.keys.some(k => k.set));
+}
+
+function renderRail(list) {
+  const doneCount = list.filter((s, i) => i < step || (s.keys && sectionComplete(s))).length;
+  $("bar").style.width = Math.round((step / (list.length - 1)) * 100) + "%";
+  $("progress-text").textContent = `Step ${step + 1} of ${list.length}`;
+  $("steps").innerHTML = list.map((s, i) => {
+    const done = i !== step && (s.keys ? sectionComplete(s) : visited.has(i) && i < step);
+    const cls = [i === step ? "current" : "", done ? "done" : "", s.off ? "off" : ""].join(" ");
+    return `<li class="${cls}"><button onclick="go(${i})" ${i === step ? 'aria-current="step"' : ""}>
+      <span class="dot">${done ? ICON.check : i + 1}</span><span class="label">${esc(s.title)}</span>${s.off ? '<span class="tag">Off</span>' : ""}</button></li>`;
+  }).join("");
+  void doneCount;
+}
+
+function header(eyebrow, title, lead) {
+  return `<p class="eyebrow">${esc(eyebrow)}</p><h1>${esc(title)}</h1><p class="lead">${lead}</p>`;
+}
+
+function render() {
+  const list = steps();
+  step = Math.max(0, Math.min(step, list.length - 1));
+  visited.add(step);
+  renderRail(list);
+  const cur = list[step], m = $("main");
+  let next = "Continue";
+
+  if (cur.id === "welcome") {
+    m.innerHTML = header("Get started", "Set up Chronos",
+      "Connect your Telegram bot, pick the agents you want and add their keys. It takes about ten minutes. Everything optional can be skipped and added later.") +
+      `<div class="grid-2">
+        ${feature(ICON.bot, "Telegram bot", "Your private bot. It answers only your Telegram account.")}
+        ${feature(ICON.key, "One AI key", "Gemini has a free tier and is enough to run every agent.")}
+        ${feature(ICON.grid, "Only the agents you want", "Switched-off agents disappear from the bot menu.")}
+        ${feature(ICON.shield, "Stays on this computer", "Keys are written to .env, readable only by your user.")}
+      </div>
+      <div class="callout" style="margin-top:20px">${ICON.info}<span>Come back any time with <code>uv run python -m core.setup</code>. Saved keys show as Saved, and you can replace or remove them.</span></div>`;
+    next = "Start";
+  } else if (cur.id === "agents") {
+    const on = S.agents.filter(a => !disabled.has(a.name)).length;
+    m.innerHTML = header("Agents", "Choose your agents",
+      `Each agent works on its own. Switch off what you don't need: its Telegram menu entry and commands go with it. <b style="color:var(--text)">${on} of ${S.agents.length}</b> switched on.`) +
+      `<div class="agents">${S.agents.map(agentCard).join("")}</div>
+      <div class="callout" style="margin-top:20px">${ICON.info}<span>To add your own agent, put a folder with an <code>agent.toml</code> in <code>agents/</code>. It shows up here.</span></div>`;
+  } else if (cur.id === "finish") {
+    m.innerHTML = header("Almost done", "Review and finish", missingRequired().length
+      ? "A few required settings are still empty. The bot won't start without them."
+      : "Everything required is set. Save, then start Chronos.") + summary(list) +
+      `<div class="card" style="margin-top:12px"><b>Start Chronos</b><p style="color:var(--muted);margin:4px 0 0;font-size:13.5px">Then send /start to your bot in Telegram.</p>
+        ${cmd("uv run python orchestrator/telegram_orchestrator.py")}${cmd("uv run python -m core.doctor")}</div>`;
+    next = "Save and finish";
+  } else if (cur.off) {
+    m.innerHTML = header("Agent", plain(cur.title), esc(cur.about)) +
+      `<div class="card" style="display:flex;gap:16px;align-items:center"><div style="flex:1"><b>This agent is switched off</b><p style="color:var(--muted);margin:4px 0 0;font-size:13.5px">Its keys aren't needed. Switch it on to set it up.</p></div>
+       <button class="btn" onclick="toggle('${cur.agent}'); render()">Switch on</button></div>`;
+    next = "Skip";
+  } else {
+    const req = cur.keys.filter(k => k.required).length;
+    m.innerHTML = header(cur.agent ? "Agent" : "Required", cur.title, esc(cur.about) +
+      (req ? "" : " Every setting here is optional.")) +
+      `<div class="stack">${cur.keys.map(keyCard).join("")}</div>`;
+  }
+
+  const isLast = step === list.length - 1;
+  $("actions").innerHTML = `<span class="hint">${isLast ? "" : "Your changes are saved when you continue."}</span>
+    <button class="btn ghost" onclick="go(step - 1)" ${step === 0 ? "disabled" : ""}>Back</button>
+    <button class="btn primary" id="next" onclick="${isLast ? "finish()" : "saveAndNext()"}">${esc(next)} ${isLast ? "" : ICON.arrow}</button>`;
+}
+
+function feature(icon, title, text) {
+  return `<div class="card feature"><div class="ic">${icon}</div><div><h3>${esc(title)}</h3><p>${esc(text)}</p></div></div>`;
+}
+
+function cmd(text) {
+  return `<div class="cmd"><code>${esc(text)}</code><button class="btn link" style="color:var(--accent)" onclick="copy(this, '${esc(text)}')">Copy</button></div>`;
+}
+
+function agentCard(a) {
+  const on = !disabled.has(a.name);
+  const sec = S.sections.find(s => s.agent === a.name);
+  const needs = sec ? sec.keys.filter(k => k.required || k.secret).map(k => `<span class="chip">${esc(k.label)}</span>`).join("") : "";
+  return `<div class="card agent ${on ? "is-on" : "is-off"}"><div class="body"><h3>${esc(plain(a.label))}</h3><p>${esc(a.description)}</p>
+    ${a.status === "planned" ? '<div class="needs"><span class="chip">Not built yet</span></div>' : needs ? `<div class="needs">${needs}</div>` : ""}</div>
+    <button class="switch" role="switch" aria-checked="${on}" aria-label="${esc(plain(a.label))}" onclick="toggle('${a.name}'); render()"></button></div>`;
+}
+
+function keyCard(k) {
+  const pending = edits[k.name] !== undefined && edits[k.name] !== "";
+  const removing = clearing.has(k.name);
+  const tags = (k.set && !removing ? `<span class="tag set">${ICON.check}Saved</span>` : "") +
+    (k.required ? '<span class="tag req">Required</span>' : '<span class="tag">Optional</span>');
+  const val = edits[k.name] ?? (k.secret ? "" : k.value);
+  const ph = removing ? "Will be removed when you continue" : k.set && k.secret ? "Saved. Type a new value to replace it" : k.placeholder;
+  return `<div class="card">
+    <div class="key-head"><label for="f_${k.name}">${esc(k.label)}</label>${tags}</div>
+    <div class="field"><div class="input">
+      <input id="f_${k.name}" type="${k.secret ? "password" : "text"}" autocomplete="off" spellcheck="false" placeholder="${esc(ph)}" value="${esc(val)}" oninput="edit('${k.name}', this.value)">
+      ${k.secret ? `<button class="eye" type="button" aria-label="Show value" onclick="reveal('${k.name}', this)">${ICON.eye}</button>` : ""}
+    </div>${k.test ? `<button class="btn" onclick="test('${k.name}')">Test</button>` : ""}</div>
+    <div class="status" id="m_${k.name}" aria-live="polite">${pending ? '<span class="pip"></span>Not saved yet' : ""}</div>
+    ${k.set && !k.required ? `<div style="margin-top:8px"><button class="btn link" onclick="removeKey('${k.name}')">${removing ? "Keep this value" : "Remove saved value"}</button></div>` : ""}
+    ${k.how && k.how.length ? `<details class="how"><summary>${ICON.chevron}How to get this</summary><ol>${k.how.map(h => `<li>${esc(h)}</li>`).join("")}</ol>
+      ${k.link ? `<a class="ext" href="${esc(k.link)}" target="_blank" rel="noopener noreferrer">Open ${esc(new URL(k.link).hostname.replace(/^www\./, ""))} ${ICON.external}</a>` : ""}</details>` : ""}
+  </div>`;
+}
+
+function summary(list) {
+  const rows = list.filter(s => s.keys).map(s => {
+    if (s.off) return row("off", ICON.minus, plain(s.title), "Switched off");
+    const missing = s.keys.filter(k => k.required && !k.set);
+    const set = s.keys.filter(k => k.set).length;
+    const title = plain(s.title);
+    if (missing.length) return row("bad", ICON.alert, title, `Needs ${missing.map(k => esc(k.label)).join(", ")}`, list.indexOf(s));
+    if (!set && s.id === "ai") return row("bad", ICON.alert, title, "Add at least one key", list.indexOf(s));
+    if (!set) return row("off", ICON.minus, title, "Nothing added yet (optional)", list.indexOf(s));
+    return row("ok", ICON.check, title, `${set} of ${s.keys.length} set`);
+  });
+  return `<div class="card" style="padding:6px 22px">${rows.join("")}</div>`;
+}
+
+function row(kind, icon, name, meta, fix) {
+  return `<div class="summary-row"><span class="state-ic ${kind}">${icon}</span><span class="name">${esc(name)}</span>
+    <span class="meta">${meta}${fix !== undefined ? ` <button class="btn link" style="color:var(--accent)" onclick="go(${fix})">${kind === "bad" ? "Fix" : "Add"}</button>` : ""}</span></div>`;
+}
+
+function missingRequired() { return S.sections.flatMap(s => s.keys).filter(k => k.required && !k.set); }
+
+function edit(name, value) {
+  edits[name] = value;
+  const el = $("m_" + name);
+  el.className = "status";
+  el.innerHTML = value ? '<span class="pip"></span>Not saved yet' : "";
+}
+
+function reveal(name, btn) {
+  const input = $("f_" + name), show = input.type === "password";
+  input.type = show ? "text" : "password";
+  btn.innerHTML = show ? ICON.eyeOff : ICON.eye;
+  btn.setAttribute("aria-label", show ? "Hide value" : "Show value");
+}
+
+function removeKey(name) { clearing.has(name) ? clearing.delete(name) : clearing.add(name); render(); }
+function toggle(name) { disabled.has(name) ? disabled.delete(name) : disabled.add(name); }
+function go(i) { step = i; render(); window.scrollTo({ top: 0 }); }
+
+async function copy(btn, text) {
+  try { await navigator.clipboard.writeText(text); btn.textContent = "Copied"; setTimeout(() => (btn.textContent = "Copy"), 1500); } catch { /* clipboard blocked */ }
+}
+
+function toast(text) {
+  $("toast-text").textContent = text;
+  $("toast").classList.add("show");
+  clearTimeout(toast.t); toast.t = setTimeout(() => $("toast").classList.remove("show"), 2200);
+}
+
+async function test(name) {
+  const el = $("m_" + name);
+  el.className = "status busy"; el.innerHTML = '<span class="pip"></span>Testing';
+  try {
+    const r = await api("/api/test", { name, value: edits[name] || "", env: edits });
+    el.className = "status " + (r.ok ? "ok" : "bad");
+    el.innerHTML = `<span class="pip"></span>${esc(r.message)}`;
+  } catch {
+    el.className = "status bad"; el.innerHTML = '<span class="pip"></span>The setup server stopped. Start it again.';
+  }
+}
+
+function payload() {
+  return { env: Object.fromEntries(Object.entries(edits).filter(([, v]) => String(v).trim() !== "")), clear: [...clearing], disabled: [...disabled] };
+}
+
+async function persist() {
+  const r = await api("/api/save", payload());
+  S = await api("/api/state"); edits = {}; clearing = new Set();
+  if (r.saved && r.saved.length) toast(r.saved.length === 1 ? "Saved 1 setting" : `Saved ${r.saved.length} settings`);
+  return r;
+}
+
+async function saveAndNext() {
+  const btn = $("next"); btn.disabled = true;
+  try { await persist(); go(step + 1); } catch { btn.disabled = false; toast("Couldn't save. Is the setup server still running?"); }
+}
+
+async function finish() {
+  const btn = $("next"); btn.disabled = true;
+  const r = await api("/api/finish", payload());
+  S = await api("/api/state"); edits = {}; clearing = new Set();
+  render();
+  if (r.missing_required && r.missing_required.length) {
+    toast("Saved. Some required settings are still empty.");
+  } else {
+    $("main").innerHTML = header("Done", "Chronos is ready", "Your settings are saved and this page has closed its server. You can close this tab.") +
+      `<div class="card"><b>Start Chronos</b>${cmd("uv run python orchestrator/telegram_orchestrator.py")}<p style="color:var(--muted);margin:12px 0 0;font-size:13.5px">Then open your bot in Telegram and send /start.</p></div>`;
+    $("actions").innerHTML = "";
+  }
+}
+
+(async () => {
+  S = await api("/api/state");
+  disabled = new Set(S.agents.filter(a => !a.enabled).map(a => a.name));
+  render();
+})();
+</script>
+</body>
+</html>

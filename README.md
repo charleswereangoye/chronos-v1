@@ -44,9 +44,10 @@ cd chronos-v1
 uv sync --extra bot
 uv run playwright install --only-shell chromium   # the jobs and social agents render with it
 
-# 2. Configure
-cp .env.example .env                               # keys: see "Settings" below
-cp config/profile.example.toml config/profile.toml # who Chronos works for
+# 2. Configure: a setup page opens in your browser. It asks for each key, says where
+#    to get it, tests it, and lets you switch agents on or off.
+uv run python -m core.setup
+#    It also creates config/profile.toml: fill in who Chronos works for there.
 
 # 3. Check: lists what's ready and what's missing, without printing any key
 uv run python -m core.doctor
@@ -54,6 +55,8 @@ uv run python -m core.doctor
 # 4. Run, then send /start to your bot in Telegram
 uv run python orchestrator/telegram_orchestrator.py
 ```
+
+The setup page runs only on this computer (127.0.0.1, behind a one-time link) and never shows a saved key again. Starting the bot before setup opens it too. Prefer editing by hand? `cp .env.example .env` works as before.
 
 The minimum `.env` is `TELEGRAM_BOT_TOKEN`, `OWNER_TELEGRAM_ID` (your numeric Telegram ID: the bot answers no one else) and one AI key, for example `GEMINI_API_KEY`. Start with `DRY_RUN=true` to see what would be published without publishing it.
 
