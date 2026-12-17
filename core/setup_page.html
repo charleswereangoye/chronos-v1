@@ -55,6 +55,7 @@
   .steps .done .dot { background: var(--accent-soft); border-color: transparent; color: var(--accent-text); }
   .steps .current button { background: var(--panel); color: var(--text); }
   .steps .current .dot { border-color: var(--accent); color: var(--accent-text); }
+  .steps .current.done .dot { border: 1.5px solid var(--accent); }
   .steps .off button { color: var(--faint); }
   .steps .off .dot { border-style: dashed; }
   .steps .tag { margin-left: auto; font-size: 11px; color: var(--faint); }
@@ -289,18 +290,28 @@ function sectionComplete(s) {
   return s.keys.filter(k => k.required).every(k => k.set) && (s.keys.some(k => k.required) || s.keys.some(k => k.set));
 }
 
+// Whether a part is set up. It depends only on what's saved (or, in first-run setup, on having
+// been through that step), never on which page is open, so ticks don't come and go as you click.
+function stepComplete(s, i) {
+  if (s.off) return false;                                     // switched-off agent: shows "Off" instead
+  if (s.keys) return sectionComplete(s);
+  if (s.id === "agents") return mode === "settings" || visited.has(i);
+  if (s.id === "profile") return !P.is_example && !!P.owner.name.trim();
+  if (s.id === "welcome") return mode === "setup" && visited.has(i) && step !== i;
+  return false;                                                // Review is a page, not a task
+}
+
 function renderRail(list) {
-  const doneCount = list.filter((s, i) => i < step || (s.keys && sectionComplete(s))).length;
   $("progress").hidden = mode === "settings";  // settings is a place you visit, not steps to finish
   $("bar").style.width = Math.round((step / (list.length - 1)) * 100) + "%";
   $("progress-text").textContent = `Step ${step + 1} of ${list.length}`;
   $("steps").innerHTML = list.map((s, i) => {
-    const done = i !== step && (s.keys ? sectionComplete(s) : visited.has(i) && i < step);
+    const done = stepComplete(s, i);
     const cls = [i === step ? "current" : "", done ? "done" : "", s.off ? "off" : ""].join(" ");
-    return `<li class="${cls}"><button onclick="go(${i})" ${i === step ? 'aria-current="step"' : ""}>
+    const status = done ? "set up" : s.off ? "switched off" : "";
+    return `<li class="${cls}"><button onclick="go(${i})" ${i === step ? 'aria-current="page"' : ""} ${status ? `aria-description="${status}"` : ""}>
       <span class="dot">${done ? ICON.check : mode === "settings" ? "" : i + 1}</span><span class="label">${esc(s.title)}</span>${s.off ? '<span class="tag">Off</span>' : ""}</button></li>`;
   }).join("");
-  void doneCount;
 }
 
 function header(eyebrow, title, lead) {

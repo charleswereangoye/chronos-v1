@@ -352,3 +352,62 @@ def test_settings_is_the_same_page():
     import importlib
 
     assert importlib.import_module("core.settings").run is setup.run
+
+
+def _browser_installed() -> bool:
+    try:
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as p:
+            p.chromium.launch().close()
+        return True
+    except Exception:
+        return False
+
+
+@pytest.mark.skipif(not _browser_installed(), reason="Playwright's Chromium isn't installed")
+def test_sidebar_ticks_stay_put_while_you_move_around(files):
+    """A tick means "this part is set up", so clicking between pages must never add or remove one."""
+    import asyncio
+    import threading
+
+    from playwright.sync_api import sync_playwright
+
+    env, _ = files
+    env.write_text("TELEGRAM_BOT_TOKEN=1:x\nOWNER_TELEGRAM_ID=1\nGEMINI_API_KEY=x\n", encoding="utf-8")
+    server, url, _ = setup.serve(open_browser=False)
+    result = {}
+
+    def drive():  # sync Playwright can't run inside pytest-asyncio's event loop thread
+        try:
+            _drive()
+        except Exception as e:  # hand it to the test thread
+            result["error"] = e
+
+    def _drive():
+        asyncio.set_event_loop(asyncio.new_event_loop())
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page()
+            page.goto(url)
+            page.wait_for_selector("#steps li")
+            ticks = "() => [...document.querySelectorAll('#steps li.done .label')].map(x => x.textContent)"
+            seen = []
+            for title in ["Telegram bot", "Agents", "Your profile", "Review", "Overview", "Agents"]:
+                page.get_by_role("button", name=title, exact=True).click()
+                seen.append(page.evaluate(ticks))
+            result["seen"] = seen
+            browser.close()
+
+    try:
+        t = threading.Thread(target=drive)
+        t.start()
+        t.join(60)
+    finally:
+        server.shutdown()
+    if "error" in result:
+        raise result["error"]
+    seen = result["seen"]
+    assert all(s == seen[0] for s in seen), seen  # identical on every page
+    assert "Telegram bot" in seen[0] and "AI provider" in seen[0] and "Agents" in seen[0]
+    assert "Your profile" not in seen[0]  # still the example profile: not set up yet
