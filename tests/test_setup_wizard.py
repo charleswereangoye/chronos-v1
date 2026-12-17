@@ -1,0 +1,172 @@
+"""The first-run setup page (core/setup.py).
+
+Every test works on a temporary .env and profile: the `files` fixture points both there and
+checks it did, so nothing here can touch the real ones.
+"""
+
+import io
+import json
+import os
+import stat
+import urllib.error
+import urllib.request
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from core import setup
+
+REAL_ENV = setup.ROOT / ".env"
+REAL_PROFILE = setup.ROOT / "config" / "profile.toml"
+
+
+@pytest.fixture
+def files(tmp_path, monkeypatch):
+    env = tmp_path / ".env"
+    profile = tmp_path / "profile.toml"
+    monkeypatch.setattr(setup, "ENV_PATH", env)
+    monkeypatch.setenv("CHRONOS_PROFILE", str(profile))
+    from core.profile import load_profile, profile_path
+
+    assert profile_path() == profile and setup.ENV_PATH == env
+    assert REAL_ENV not in (env, profile) and REAL_PROFILE not in (env, profile)
+    load_profile.cache_clear()
+    yield env, profile
+    load_profile.cache_clear()
+
+
+def test_write_env_keeps_other_lines_and_is_private(files):
+    env, _ = files
+    env.write_text("# my comment\nGEMINI_API_KEY=old\nOTHER=keep\n", encoding="utf-8")
+    setup.write_env({"GEMINI_API_KEY": "new", "IMAP_PASSWORD": "abcd efgh ijkl mnop"})
+    text = env.read_text()
+    assert "# my comment" in text and "OTHER=keep" in text and "GEMINI_API_KEY=new" in text
+    assert 'IMAP_PASSWORD="abcd efgh ijkl mnop"' in text
+    assert stat.S_IMODE(os.stat(env).st_mode) == 0o600
+    assert setup.read_env()["IMAP_PASSWORD"] == "abcd efgh ijkl mnop"
+
+
+def test_new_env_starts_from_the_example_without_its_values(files):
+    env, _ = files
+    setup.write_env({"TELEGRAM_BOT_TOKEN": "123:abc"})
+    values = setup.read_env()
+    assert values["TELEGRAM_BOT_TOKEN"] == "123:abc"
+    assert "# " in env.read_text()  # the example's comments came along
+    assert all(v == "" for k, v in values.items() if k != "TELEGRAM_BOT_TOKEN")
+
+
+def test_agent_switches_go_into_the_profile(files):
+    _, profile = files
+    setup.set_disabled_agents(["social", "jobs"])  # creates the profile from the example
+    text = profile.read_text()
+    assert 'disabled = ["jobs", "social"]' in text and "[owner]" in text
+    from core import registry
+
+    assert "social" not in {m.name for m in registry.enabled_agents()}
+    setup.set_disabled_agents([])  # and back: the menu follows the file, no restart
+    assert "social" in {m.name for m in registry.enabled_agents()}
+
+
+def test_page_state_never_contains_secret_values(files):
+    env, _ = files
+    env.write_text("TELEGRAM_BOT_TOKEN=very-secret-token\nOWNER_TELEGRAM_ID=4242\n", encoding="utf-8")
+    state = setup.state()
+    assert "very-secret-token" not in json.dumps(state)
+    keys = {k["name"]: k for s in state["sections"] for k in s["keys"]}
+    assert keys["TELEGRAM_BOT_TOKEN"]["set"] and keys["TELEGRAM_BOT_TOKEN"]["value"] == ""
+    assert keys["OWNER_TELEGRAM_ID"]["value"] == "4242"  # not a secret, so it's shown
+
+
+def test_save_ignores_unknown_and_empty_fields(files):
+    env, _ = files
+    env.write_text("GEMINI_API_KEY=keep-me\n", encoding="utf-8")
+    result = setup.save({"env": {"GEMINI_API_KEY": "", "EVIL_KEY": "x", "TELEGRAM_BOT_TOKEN": "t"},
+                         "disabled": ["social", "no-such-agent"]})
+    values = setup.read_env()
+    assert values["GEMINI_API_KEY"] == "keep-me" and "EVIL_KEY" not in values and values["TELEGRAM_BOT_TOKEN"] == "t"
+    assert result["missing_required"] == ["OWNER_TELEGRAM_ID"]
+    setup.save({"clear": ["TELEGRAM_BOT_TOKEN"]})
+    assert setup.read_env()["TELEGRAM_BOT_TOKEN"] == ""
+
+
+def test_key_tests_never_echo_the_value(monkeypatch):
+    def failing(value, env):
+        raise ValueError(f"request to https://api.example.com/bot{value}/getMe failed")
+
+    monkeypatch.setitem(setup.TESTS, "telegram", failing)
+    ok, message = setup.run_test("TELEGRAM_BOT_TOKEN", "123:secret", {})
+    assert not ok and "123:secret" not in message
+    assert setup.run_test("FB_PAGE_ID", "1", {})[0] is False
+    assert setup.run_test("TELEGRAM_BOT_TOKEN", "", {})[0] is False
+
+
+def test_timezone_check():
+    assert setup.run_test("BRIEFING_TIMEZONE", "Africa/Nairobi", {})[0]
+    assert not setup.run_test("BRIEFING_TIMEZONE", "Mars/Olympus", {})[0]
+
+
+def _get(url):
+    try:
+        with urllib.request.urlopen(url, timeout=5) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+
+
+def _post(url, body):
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=5) as r:
+        return json.loads(r.read())
+
+
+def test_server_is_local_and_needs_the_token(files):
+    server, url, done = setup.serve(open_browser=False)
+    try:
+        assert server.server_address[0] == "127.0.0.1"
+        origin = url.split("/", 3)[:3]
+        root = "/".join(origin)
+        assert _get(root + "/api/state")[0] == 403
+        assert _get(root + "/wrong-token/")[0] == 403
+        status, page = _get(url)
+        assert status == 200 and b"Chronos setup" in page
+        assert json.loads(_get(url + "api/state")[1])["agents"]
+        assert _post(url + "api/save", {"env": {"OWNER_TELEGRAM_ID": "777"}})["saved"] == ["OWNER_TELEGRAM_ID"]
+        assert setup.read_env()["OWNER_TELEGRAM_ID"] == "777"
+        _post(url + "api/finish", {})
+        assert not done.is_set()  # the bot token is still missing: the page stays up
+        _post(url + "api/finish", {"env": {"TELEGRAM_BOT_TOKEN": "1:x"}})
+        assert done.is_set()
+    finally:
+        server.shutdown()
+
+
+def test_page_has_no_emoji():
+    page = setup.PAGE.read_text(encoding="utf-8")
+    assert not [c for c in page if ord(c) >= 0x1F000 or 0x2600 <= ord(c) <= 0x27BF]
+
+
+async def test_commands_of_a_switched_off_agent_say_so(files):
+    from orchestrator.telegram_orchestrator import for_agent
+
+    setup.set_disabled_agents(["markets"])
+    handler = AsyncMock(return_value="ran")
+    update = MagicMock()
+    update.message.reply_text = AsyncMock()
+    await for_agent("markets", handler)(update, MagicMock())
+    handler.assert_not_called()
+    assert "switched off" in update.message.reply_text.call_args.args[0]
+    assert await for_agent("jobs", handler)(update, MagicMock()) == "ran"
+
+
+def test_first_run_without_a_terminal_explains(files, monkeypatch, capsys):
+    from orchestrator import telegram_orchestrator as bot
+
+    def must_not_run(*args, **kwargs):
+        raise AssertionError("the setup page must not start without a terminal")
+
+    monkeypatch.setattr(setup, "run", must_not_run)
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))  # not a terminal
+    monkeypatch.setattr(bot, "TELEGRAM_BOT_TOKEN", None)
+    bot.main()
+    assert "python -m core.setup" in capsys.readouterr().out

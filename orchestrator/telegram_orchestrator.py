@@ -186,6 +186,26 @@ CHAT_MENU = 31
 MARKETS_ENTRY_CHECK = 32
 
 # Keyboards
+def for_agent(agent_name: str, handler):
+    """A command that belongs to an agent: if the agent is switched off in the profile,
+    say so instead of running it (its menu entry is already gone)."""
+    import functools
+
+    @functools.wraps(handler)
+    async def wrapped(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        if agent_name not in {m.name for m in registry.enabled_agents()}:
+            manifest = next((m for m in registry.all_agents() if m.name == agent_name), None)
+            label = manifest.label if manifest else agent_name
+            await update.message.reply_text(
+                f"{label} is switched off. Turn it on in the setup page (python -m core.setup) "
+                f"or remove it from [agents] disabled in config/profile.toml."
+            )
+            return MAIN_MENU
+        return await handler(update, context)
+
+    return wrapped
+
+
 def main_menu_agents():
     """Agents in the main menu, in order: every agent not switched off in the profile."""
     return registry.enabled_agents()
@@ -2089,8 +2109,25 @@ def _log_startup_environment() -> None:
             logger.info("%s optional keys loaded: %s", manifest.name, ", ".join(c.configured_optional))
 
 
+def _first_run_setup() -> None:
+    """No bot token or owner yet: open the setup page (when someone is at the keyboard)."""
+    import sys
+
+    if sys.stdin.isatty():
+        print("Chronos isn't set up yet: opening the setup page in your browser...")
+        from core import setup
+
+        setup.run()
+        print("Now start Chronos again: uv run python orchestrator/telegram_orchestrator.py")
+    else:
+        print("Chronos isn't set up yet. On the host, run: uv run python -m core.setup")
+
+
 def main():
     global scheduler
+    if not TELEGRAM_BOT_TOKEN or OWNER_TELEGRAM_ID is None:
+        _first_run_setup()
+        return
     if not TELEGRAM_BOT_TOKEN:
         print("TELEGRAM_BOT_TOKEN is not set in .env!")
         return
@@ -2121,13 +2158,13 @@ def main():
     conv_handler = ConversationHandler(
         entry_points=[
             CommandHandler("start", start),
-            CommandHandler("clip", clip_command_start),
-            CommandHandler("tailor_cv", tailor_cv_command),
-            CommandHandler("check_market", check_market_command),
-            CommandHandler("journal", journal_command),
-            CommandHandler("check_entry", check_entry_command),
-            CommandHandler("briefing", briefing_command),
-            CommandHandler("drafts", drafts_command),
+            CommandHandler("clip", for_agent("social", clip_command_start)),
+            CommandHandler("tailor_cv", for_agent("jobs", tailor_cv_command)),
+            CommandHandler("check_market", for_agent("markets", check_market_command)),
+            CommandHandler("journal", for_agent("markets", journal_command)),
+            CommandHandler("check_entry", for_agent("markets", check_entry_command)),
+            CommandHandler("briefing", for_agent("daily_updates", briefing_command)),
+            CommandHandler("drafts", for_agent("social", drafts_command)),
         ],
         states={
             MAIN_MENU: [
@@ -2224,22 +2261,22 @@ def main():
         fallbacks=[
             CommandHandler("cancel", cancel),
             CommandHandler("start", start),
-            CommandHandler("tailor_cv", tailor_cv_command),
-            CommandHandler("check_market", check_market_command),
-            CommandHandler("journal", journal_command),
-            CommandHandler("check_entry", check_entry_command),
-            CommandHandler("briefing", briefing_command),
-            CommandHandler("drafts", drafts_command),
+            CommandHandler("tailor_cv", for_agent("jobs", tailor_cv_command)),
+            CommandHandler("check_market", for_agent("markets", check_market_command)),
+            CommandHandler("journal", for_agent("markets", journal_command)),
+            CommandHandler("check_entry", for_agent("markets", check_entry_command)),
+            CommandHandler("briefing", for_agent("daily_updates", briefing_command)),
+            CommandHandler("drafts", for_agent("social", drafts_command)),
         ],
         allow_reentry=True,
     )
 
     # group=-1 runs first; it stops every update that isn't from the owner.
     application.add_handler(TypeHandler(Update, owner_only_gate), group=-1)
-    application.add_handler(CommandHandler("check_market", check_market_command))
-    application.add_handler(CommandHandler("journal", journal_command))
-    application.add_handler(CommandHandler("check_entry", check_entry_command))
-    application.add_handler(CommandHandler("briefing", briefing_command))
+    application.add_handler(CommandHandler("check_market", for_agent("markets", check_market_command)))
+    application.add_handler(CommandHandler("journal", for_agent("markets", journal_command)))
+    application.add_handler(CommandHandler("check_entry", for_agent("markets", check_entry_command)))
+    application.add_handler(CommandHandler("briefing", for_agent("daily_updates", briefing_command)))
     application.add_handler(CallbackQueryHandler(handle_callback_query))
     application.add_handler(conv_handler)
 

@@ -146,13 +146,24 @@ def profile_path() -> Path:
 
 
 @cache
-def load_profile() -> Profile:
-    path = profile_path()
-    if path.exists():
+def _load(path_str: str, modified: int | None) -> Profile:
+    path = Path(path_str)
+    if modified is not None:
         return _read(path, is_example=False)
     logger.warning(
         "No profile at %s; using the example profile. Copy config/profile.example.toml "
-        "to config/profile.toml and fill it in.",
+        "to config/profile.toml and fill it in (or run: python -m core.setup).",
         path,
     )
     return _read(EXAMPLE_PATH, is_example=True)
+
+
+def load_profile() -> Profile:
+    """The profile, read again whenever the file changes, so switching an agent off in
+    the setup page (or by hand) shows in Telegram without a restart."""
+    path = profile_path()
+    modified = path.stat().st_mtime_ns if path.exists() else None
+    return _load(str(path), modified)
+
+
+load_profile.cache_clear = _load.cache_clear  # type: ignore[attr-defined]
