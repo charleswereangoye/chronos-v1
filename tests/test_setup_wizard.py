@@ -131,6 +131,10 @@ def test_server_is_local_and_needs_the_token(files):
         status, page = _get(url)
         assert status == 200 and b"Chronos setup" in page
         assert json.loads(_get(url + "api/state")[1])["agents"]
+        status, logo = _get(url + "brand/chronos-icon.png")
+        assert status == 200 and logo.startswith(b"\x89PNG")
+        assert _get(url + "brand/../../.env")[0] == 404  # only the listed brand files
+        assert _get(url + "brand/banner.jpg")[0] == 404
         assert _post(url + "api/save", {"env": {"OWNER_TELEGRAM_ID": "777"}})["saved"] == ["OWNER_TELEGRAM_ID"]
         assert setup.read_env()["OWNER_TELEGRAM_ID"] == "777"
         _post(url + "api/finish", {})

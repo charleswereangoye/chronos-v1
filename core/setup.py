@@ -32,6 +32,7 @@ from urllib.parse import urlparse
 ROOT = Path(__file__).resolve().parent.parent
 ENV_PATH = ROOT / ".env"
 PAGE = Path(__file__).resolve().parent / "setup_page.html"
+BRAND = {name: ROOT / "assets" / "brand" / name for name in ("chronos-icon.png", "favicon-32.png")}  # the only files served
 
 
 @dataclass
@@ -327,6 +328,8 @@ def make_handler(token: str, done: threading.Event):
                 return self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
             if route == "/api/state":
                 return self._send(200, json.dumps(state()).encode())
+            if route.startswith("/brand/") and route[len("/brand/"):] in BRAND:
+                return self._send(200, BRAND[route[len("/brand/"):]].read_bytes(), "image/png")
             return self._send(404, b'{"error": "not found"}')
 
         def do_POST(self):
