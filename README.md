@@ -2,7 +2,12 @@
 
 <img src="assets/banner.jpg" alt="Chronos Banner" width="100%"/>
 
-# Chronos
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/wordmark-dark.png">
+    <img src="assets/brand/wordmark-light.png" alt="Chronos" height="64">
+  </picture>
+</h1>
 
 **A personal multi-agent assistant you run yourself and control from Telegram.**
 
@@ -10,11 +15,11 @@ Five agents cover a working day: social media, job hunting, markets, a daily bri
 
 [![CI](https://github.com/charleswereangoye/chronos-v1/actions/workflows/ci.yml/badge.svg)](https://github.com/charleswereangoye/chronos-v1/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.12+-blue.svg)
-![License](https://img.shields.io/badge/License-MIT-purple.svg)
+![License](https://img.shields.io/badge/License-AGPL--3.0%20or%20commercial-D4A64A.svg)
 
 </div>
 
-The five agents mirror the author's own routine (a developer who trades and runs a trading-humour page). Keep the ones you need, switch the rest off, or add your own: each agent is a plug-in folder.
+The five agents mirror the author's own routine (a developer who trades and runs a trading-humour page). Keep the ones you need, switch the rest off on the setup page, or add your own: each agent is a plug-in folder.
 
 ---
 
@@ -22,11 +27,11 @@ The five agents mirror the author's own routine (a developer who trades and runs
 
 | Agent | What it does | Install group | Needs |
 |---|---|---|---|
-| 🌐 **Social** | Researches, writes and critiques posts (memes, news, insights), renders images and reels, and publishes to Facebook, Instagram and X **after you approve**. Drafts replies to mentions on X for approval. A media toolkit (`/clip`) downloads and trims videos for memes. | `social`, `media` | Meta Graph API token; X optional (see [platform rules](#platform-rules)) |
-| 💼 **Jobs** | Builds your profile from `config/profile.toml` (plus GitHub and LinkedIn if you turn them on), finds jobs on Remotive, Arbeitnow, RemoteOK, Jobicy, Himalayas, We Work Remotely and Jooble, plus your **LinkedIn, Indeed and Glassdoor job alert emails**, ranks them with a small local model, and writes tailored CV and cover-letter PDFs and interview prep. | `jobs` | nothing extra; `JOOBLE_API_KEY`, email settings and `GITHUB_PAT` optional |
-| 📈 **Markets** | A consultant for forex, gold, indices and crypto: finds your strategy's setups **with code** (swings, breaks of structure, fair value gaps, order blocks, liquidity sweeps), sizes them to 1% risk, holds off around high-impact news, answers "is my entry good?", keeps a journal, and sends a **chart of what it saw** with every scan. **It never places trades.** | `markets` | `TWELVEDATA_API_KEY` (free) for spot prices; without it, Yahoo (gold there is futures) |
-| ☀️ **Daily Briefing** | Today's calendar, email that needs you, what's waiting for approval, and the markets, on `/briefing`. Optional reminders before events. **Read-only**: it never sends email or changes your calendar. | `briefing` | an IMAP app password and/or a secret iCal link |
-| 🤖 **Chat** | A general assistant for text, voice notes and photos. It can also run the other agents' read-only actions ("how does gold look?", "brief me", "any new jobs?"). | (core) | an AI provider key |
+| **Social** | Researches, writes and critiques posts (memes, news, insights), renders images and reels, and publishes to Facebook, Instagram and X **after you approve**. Drafts replies to mentions on X for approval. A media toolkit (`/clip`) downloads and trims videos for memes. | `social`, `media` | Meta Graph API token; X optional (see [platform rules](#platform-rules)) |
+| **Jobs** | Builds your profile from `config/profile.toml` (plus GitHub and LinkedIn if you turn them on), finds jobs on Remotive, Arbeitnow, RemoteOK, Jobicy, Himalayas, We Work Remotely and Jooble, plus your **LinkedIn, Indeed and Glassdoor job alert emails**, ranks them with a small local model, and writes tailored CV and cover-letter PDFs and interview prep. | `jobs` | nothing extra; `JOOBLE_API_KEY`, email settings and `GITHUB_PAT` optional |
+| **Markets** | A consultant for forex, gold, indices and crypto: finds your strategy's setups **with code** (swings, breaks of structure, fair value gaps, order blocks, liquidity sweeps), sizes them to 1% risk, holds off around high-impact news, answers "is my entry good?", keeps a journal, and sends a **chart of what it saw** with every scan. **It never places trades.** | `markets` | `TWELVEDATA_API_KEY` (free) for spot prices; without it, Yahoo (gold there is futures) |
+| **Daily Briefing** | Today's calendar, email that needs you, what's waiting for approval, and the markets, on `/briefing`. Optional reminders before events. **Read-only**: it never sends email or changes your calendar. | `briefing` | an IMAP app password and/or a secret iCal link |
+| **Chat** | A general assistant for text, voice notes and photos. It can also run the other agents' read-only actions ("how does gold look?", "brief me", "any new jobs?"). | (core) | an AI provider key |
 
 Every AI call goes through one gateway: **Gemini by default**, with Groq, OpenRouter, OpenAI, Anthropic and local models (Ollama, LM Studio) supported, chosen per task in `config/llm.toml`.
 
@@ -82,7 +87,7 @@ The image installs the `bot` group. To add others, set the build argument, e.g. 
 | `config/strategy.example.toml` → `config/strategy.toml` | Your trading strategy as settings, including the scan windows. The example is the author's SMC model | the example only |
 | `config/models.toml` | The optional small models, pinned and checksummed | yes |
 
-Local files override the shared ones key by key, so you only write what you change.
+Local files override the shared ones key by key, so you only write what you change. The setup page (`uv run python -m core.setup`) edits `.env` and the agent switches for you, and shows what's already saved.
 
 ## Telegram commands
 
@@ -109,7 +114,7 @@ Small models run on your CPU, cost nothing per call and work offline. Each is op
 | `voice_notes` (Whisper tiny, MIT, 78 MB + ~60 MB packages) | transcribes voice notes on your machine | `--extra voice`, then `download voice_notes` |
 | OCR (RapidOCR, Apache-2.0, ~89 MB of packages, models included) | reads text in photos | `--extra ocr` |
 
-Install several at once with `uv sync --extra bot --extra models --extra voice --extra ocr`. **Always list every group you use**: `uv sync` removes packages from groups you leave out.
+Model credits and licences: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Install several at once with `uv sync --extra bot --extra models --extra voice --extra ocr`. **Always list every group you use**: `uv sync` removes packages from groups you leave out.
 
 ---
 
@@ -143,4 +148,13 @@ uv run python -m core.evals          # the prompts' test sets (add --live to run
 
 ## License
 
-MIT. See [LICENSE](LICENSE). Security issues: [SECURITY.md](SECURITY.md).
+Copyright (c) 2026 Charles Were Angoye.
+
+Chronos is dual-licensed:
+
+- **[AGPL-3.0](LICENSE), free.** Use it, change it, run it for yourself. If you share what you build on it, or let others use it over a network, you must publish your whole work under the AGPL-3.0 too, with its source.
+- **[Commercial licence](COMMERCIAL.md), paid.** For closed-source products or private hosted services.
+
+Using Chronos outside these terms is copyright infringement. The Chronos name and logo are not covered by either licence. Details: [NOTICE](NOTICE). Versions up to v1.0 were released under MIT, and copies of those keep their MIT rights.
+
+Chronos builds on open-source libraries and models, credited in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Security issues: [SECURITY.md](SECURITY.md).

@@ -17,6 +17,13 @@ code, agents as plug-ins, one gateway for every AI call, and code (not the AI) b
 - The install group `forex` is now `markets`.
 
 
+### Licence
+
+- Chronos is now dual-licensed: **AGPL-3.0-only** (free; anyone who shares or hosts work built on it must publish it under the AGPL) or a **commercial licence** for closed-source use. See `NOTICE` and `COMMERCIAL.md`. Versions up to v1.0 were MIT, and copies of those keep their MIT rights.
+- Copyright: Charles Were Angoye. The Chronos name and logo are not covered by the code licences.
+- `THIRD_PARTY_NOTICES.md` credits the vendored chart library, the four models and the main packages, with their licences.
+- Contributions are accepted under both licences (see `CONTRIBUTING.md`); sign off commits with `git commit -s`.
+
 ### Setup page
 
 - `uv run python -m core.setup` opens a local setup page: every key with where to get it and a Test button, and a switch per agent. Starting the bot before it's set up opens the page.
