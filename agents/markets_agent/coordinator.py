@@ -95,7 +95,8 @@ class MarketsCoordinator(BaseAgent):
         # 2. Candles for every timeframe the strategy uses
         # The download blocks: keep it off the bot's event loop
         candles = await asyncio.to_thread(market_data.fetch_timeframes, self.data, inst, cfg.needed_timeframes())
-        used = self.data.used_for(pair) if hasattr(self.data, "used_for") else [getattr(self.data, "name", "")]
+        used_for = getattr(self.data, "used_for", None)  # only the fallback chain says which source answered
+        used = used_for(pair) if used_for else [getattr(self.data, "name", "")]
         common["price_source"] = ", ".join(market_data.LABELS.get(n, n) for n in used if n)
         missing = [tf for tf in (cfg.timeframes.entry, cfg.timeframes.bias) if not candles.get(tf)]
         if missing:

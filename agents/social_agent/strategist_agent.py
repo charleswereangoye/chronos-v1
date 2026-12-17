@@ -30,7 +30,7 @@ class StrategistAgent:
     def __init__(self):
         self.memory = MemoryManager()
         
-    def generate_persona(self, research_data: dict = None, analytics_data: dict = None) -> dict:
+    def generate_persona(self, research_data: dict | None = None, analytics_data: dict | None = None) -> dict:
         logger.info("Selecting dynamic comedic meme strategy for trader persona...")
         
         history = self.memory.load_history()

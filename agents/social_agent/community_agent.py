@@ -2,7 +2,7 @@ import asyncio
 import json
 import traceback
 
-from twikit import Client
+from twikit.client.client import Client  # where it's defined; the package root doesn't export it
 
 from core.safety import check
 from shared.config import STATE_FILE_PATH, X_USERNAME

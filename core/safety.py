@@ -92,7 +92,7 @@ class _Classifier:
         feed = {"input_ids": np.array([tokens], dtype=np.int64), "attention_mask": np.array([mask], dtype=np.int64)}
         if "token_type_ids" in self.inputs:
             feed["token_type_ids"] = np.zeros((1, MAX_TOKENS), dtype=np.int64)
-        logits = self.session.run(None, feed)[0][0]
+        logits = np.asarray(self.session.run(None, feed)[0])[0]
         exp = np.exp(logits - logits.max())
         return float(exp[1] / exp.sum())
 

@@ -33,7 +33,7 @@ class JobScraper:
     def __init__(self):
         self.synthesizer = ProfileSynthesizer()
 
-    def is_early_career_friendly(self, job_title: str, description: str = "", tags: List[str] = None) -> bool:
+    def is_early_career_friendly(self, job_title: str, description: str = "", tags: List[str] | None = None) -> bool:
         """Helper for backwards compatibility and unit testing."""
         return self.is_relevant_job(title=job_title, tags=tags or [], description=description, seniority_level="junior")
 

@@ -8,7 +8,7 @@ from core.profile import load_profile
 logger = logging.getLogger("GithubFetcher")
 
 class GithubFetcher:
-    def __init__(self, pat: str = None):
+    def __init__(self, pat: str | None = None):
         self.pat = pat or os.getenv("GITHUB_PAT")
         self.headers = {
             "Accept": "application/vnd.github.v3+json",

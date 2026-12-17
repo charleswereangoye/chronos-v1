@@ -93,7 +93,7 @@ def extract_motion_signature(video_path, temp_dir, prefix):
     frames = []
     for f in files:
         filepath = os.path.join(temp_dir, f)
-        frames.append(list(Image.open(filepath).convert('L').getdata()))
+        frames.append(list(Image.open(filepath).convert('L').get_flattened_data()))  # getdata() goes in Pillow 14
         os.remove(filepath)
         
     motion = []

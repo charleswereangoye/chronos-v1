@@ -10,7 +10,7 @@ class SeriousAgent:
     def __init__(self):
         pass
 
-    def generate_serious_quote(self, research_data: dict = None) -> dict:
+    def generate_serious_quote(self, research_data: dict | None = None) -> dict:
         logger.info("Generating professional, institutional-grade serious trading quote...")
         
         macro_news = ""

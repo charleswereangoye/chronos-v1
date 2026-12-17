@@ -6,7 +6,7 @@ import traceback
 import html
 from datetime import datetime
 from playwright.async_api import async_playwright
-from twikit import Client
+from twikit.client.client import Client  # where it's defined; the package root doesn't export it
 
 from shared.config import (
     TEMPLATES_DIR, OUTPUT_DIR, STATE_FILE_PATH,
@@ -163,7 +163,7 @@ class PublisherAgent:
             logger.error(f"Failed to reply on X: {e}")
             return False
 
-    async def post_to_x_stealth(self, quote_text: str, image_path: str = None) -> bool:
+    async def post_to_x_stealth(self, quote_text: str, image_path: str | None = None) -> bool:
         logger.info("Preparing to post to X...")
         twikit_client = Client('en-US', timeout=180.0)
         try:

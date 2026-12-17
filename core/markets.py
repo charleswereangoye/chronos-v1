@@ -416,7 +416,8 @@ async def check_entry(text: str) -> EntryCheck:
         gap = abs(entry - code_entry) / pip
         points.append(f"{'✅' if gap <= 10 else '⚠️'} Your entry is {gap:.0f} pips from the code's entry 1 ({code_entry}).")
         warn += gap > 10
-        tighter = (stop > code_stop) if bull else (stop < code_stop)
+        # the code's plan may lack a stop: compare only when it has one
+        tighter = code_stop is not None and ((stop > code_stop) if bull else (stop < code_stop))
         if tighter:
             warn += 1
             points.append(f"⚠️ Your stop is inside the structure: the code puts it beyond the sweep at {code_stop}.")

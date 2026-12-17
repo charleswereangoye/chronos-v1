@@ -1,7 +1,7 @@
 import json
 import asyncio
 import feedparser
-from twikit import Client
+from twikit.client.client import Client  # where it's defined; the package root doesn't export it
 
 from shared.config import STATE_FILE_PATH
 from shared.logger import get_logger
@@ -74,7 +74,7 @@ class ResearchAgent:
                     twikit_client.set_cookies(cookies_dict)
                     tweets = await twikit_client.search_tweet("(#XAUUSD OR #Forex) min_faves:10", "Latest", count=10)
                     if tweets:
-                        texts = [screen(tweet.text, source="X search").text for tweet in tweets[:5]]
+                        texts = [screen(tweet.text, source="X search").text for tweet in list(tweets)[:5]]
                         sentiment_prompt = render("social.retail_sentiment", tweets=texts)
                         resp = generate_content_with_failover(prompt_text=sentiment_prompt)
                         retail_sentiment = resp.text.strip()

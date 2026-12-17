@@ -42,6 +42,7 @@ uv run python -m core.prompts check   # changed a prompt? bump its version, then
 uv run python -m core.evals           # the prompts' test sets, offline
 uv lock --check                       # changed dependencies? run `uv lock` and commit uv.lock
 uv run python -m core.licences        # changed dependencies? their licences must fit AGPL-3.0 + commercial
+npx --yes pyright@1.1.414             # types (settings in pyrightconfig.json); must report 0 errors
 ```
 
 CI also runs a secret scan (gitleaks) and builds the Docker image.

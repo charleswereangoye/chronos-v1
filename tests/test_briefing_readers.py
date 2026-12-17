@@ -52,7 +52,7 @@ class FakeIMAP:
         if command == "SEARCH":
             return "OK", [b" ".join(uid for uid, _, _ in self.messages)]
         if command == "FETCH":
-            uid = args[0]
+            uid = args[0].encode() if isinstance(args[0], str) else args[0]  # imaplib takes either
             for u, flags, raw in self.messages:
                 if u == uid:
                     return "OK", [(b"1 (UID " + u + b" FLAGS (" + flags + b") BODY[]<0> {%d}" % len(raw), raw), b")"]

@@ -74,7 +74,7 @@ def parse_alert_html(html: str, source: str) -> list[dict[str, Any]]:
     soup = BeautifulSoup(html or "", "html.parser")
     jobs: dict[str, dict[str, Any]] = {}
     for a in soup.find_all("a", href=True):
-        href = a["href"]
+        href = str(a["href"])
         if not JOB_LINK.search(href):
             continue
         title = a.get_text(" ", strip=True)

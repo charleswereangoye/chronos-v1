@@ -1,6 +1,6 @@
 import os
 import json
-from twikit import Client
+from twikit.client.client import Client  # where it's defined; the package root doesn't export it
 from shared.config import STATE_DIR, STATE_FILE_PATH, X_USERNAME
 from agents.social_agent.strategist_agent import DEFAULT_SCORE, MEME_ARCHETYPES
 from shared.logger import get_logger

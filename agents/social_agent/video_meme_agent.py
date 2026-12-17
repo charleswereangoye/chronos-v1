@@ -1,7 +1,9 @@
 import os
 import random
 import traceback
-from moviepy import VideoFileClip, CompositeVideoClip, ColorClip, ImageClip
+from typing import cast
+
+from moviepy import VideoClip, VideoFileClip, CompositeVideoClip, ColorClip, ImageClip
 from shared.config import OUTPUT_DIR
 from shared.logger import get_logger
 from shared.llm import generate_json_with_failover
@@ -81,12 +83,13 @@ class VideoMemeAgent:
             aspect_ratio = clip.w / clip.h
             target_aspect_ratio = target_w / remaining_h
             
+            # moviepy's hints say these return a Clip; they return the VideoClip they were called on
             if aspect_ratio > target_aspect_ratio:
-                resized_clip = clip.resized(height=remaining_h)
-                resized_clip = resized_clip.cropped(x_center=resized_clip.w/2, width=target_w)
+                resized_clip = cast(VideoClip, clip.resized(height=remaining_h))
+                resized_clip = cast(VideoClip, resized_clip.cropped(x_center=resized_clip.w/2, width=target_w))
             else:
-                resized_clip = clip.resized(width=target_w)
-                resized_clip = resized_clip.cropped(y_center=resized_clip.h/2, height=remaining_h)
+                resized_clip = cast(VideoClip, clip.resized(width=target_w))
+                resized_clip = cast(VideoClip, resized_clip.cropped(y_center=resized_clip.h/2, height=remaining_h))
             
             final_clip = CompositeVideoClip([
                 bg_clip, 

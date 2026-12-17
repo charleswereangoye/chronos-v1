@@ -5,7 +5,7 @@ from pypdf import PdfReader
 logger = logging.getLogger(__name__)
 
 class ResumeParser:
-    def __init__(self, file_path: str = None):
+    def __init__(self, file_path: str | None = None):
         if file_path is None:
             # Default to assets/base_resume.pdf in root
             root_dir = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
