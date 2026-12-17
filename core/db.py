@@ -113,6 +113,17 @@ MIGRATIONS: list[str] = [
         sent_at TEXT NOT NULL
     );
     """,
+    # 7: the chat assistant's recent conversation (was agents/general_chat/state/chat_memory.json)
+    """
+    CREATE TABLE chat_messages (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id    TEXT NOT NULL,
+        role       TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+        content    TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    CREATE INDEX chat_messages_user ON chat_messages (user_id, id);
+    """,
 ]
 
 _migrated: set[Path] = set()

@@ -38,6 +38,10 @@ def _example_profile(monkeypatch):
 def _temp_database(monkeypatch, tmp_path):
     """Each test gets its own empty database file, never data/chronos.db."""
     monkeypatch.setenv("CHRONOS_DATA_DIR", str(tmp_path / "data"))
+    # ...and never imports (then deletes) the owner's real chat_memory.json into it
+    from core import chat_memory
+
+    monkeypatch.setattr(chat_memory, "LEGACY_FILE", tmp_path / "no_legacy_chat_memory.json")
 
 
 @pytest.fixture(autouse=True)

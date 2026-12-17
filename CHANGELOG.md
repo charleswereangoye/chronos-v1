@@ -26,6 +26,7 @@ code, agents as plug-ins, one gateway for every AI call, and code (not the AI) b
 
 ### Setup page
 
+- **Chat memory in the database:** the assistant's recent conversation moves from `chat_memory.json` into `data/chronos.db` (table `chat_messages`, migration 7). The old file is imported once, then deleted; an unreadable one is left alone.
 - **Login sessions in `data/secrets/`:** the X and LinkedIn cookie files move out of the agent folders into `data/secrets/` (folder 700, files 600). Old files move there by themselves when the bot or Settings starts; loose permissions are tightened.
 - **Chronos Settings** (`uv run python -m core.settings`; `core.setup` still works): the first time it's a step-by-step setup, after that it opens as Settings, with Save instead of steps.
 - **Profile editor:** contact details, links, career, skills, experience, projects, education and chat personas, edited in the page instead of `config/profile.toml`. Each save is validated (an entry can't lose its company or degree), keeps the other sections, writes a `profile.toml.bak` backup, and makes the next CV pull GitHub and LinkedIn again at once.

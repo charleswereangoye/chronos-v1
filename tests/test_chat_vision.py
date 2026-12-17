@@ -4,6 +4,8 @@ import base64
 from pathlib import Path
 
 import pytest
+
+from core import chat_memory
 from google.genai import types
 
 from core import llm
@@ -143,8 +145,7 @@ def chat(tmp_path, monkeypatch):
     from agents.general_chat.chat_agent import ChatAgent
 
     agent = ChatAgent.__new__(ChatAgent)  # skip __init__: never touch the real memory file
-    agent.memory_size, agent.memories = 15, {}
-    agent.memory_file = str(tmp_path / "chat_memory.json")
+    agent.memory_size = 15  # memory lives in this test's own temporary database
     agent.chat_settings = load_profile().chat
     calls = []
 
@@ -174,7 +175,7 @@ def test_voice_note_is_sent_inline_with_the_prompt_file(chat, tmp_path):
     prompt, kw = calls[-1]
     assert prompt == "Please transcribe this voice note and respond to it."
     assert kw["media"] == [Media("audio/ogg", b"OggS-audio")]
-    assert agent.memories["1"][0] == {"role": "user", "content": "[Sent an audio/media file]"}
+    assert chat_memory.history("1")[0] == {"role": "user", "content": "[Sent an audio/media file]"}
 
 
 def test_photo_without_text_sends_just_the_image(chat, tmp_path):
@@ -197,7 +198,7 @@ def test_unsupported_file_and_errors_are_explained(chat, tmp_path, monkeypatch):
 
     monkeypatch.setattr(llm, "generate", down)
     assert agent._chat_sync(1, "hi").startswith("❌ AI encountered an error")
-    assert agent.memories.get("1", []) == []  # a failed turn is not remembered
+    assert chat_memory.history("1") == []  # a failed turn is not remembered
 
 
 # --- the vision agent -------------------------------------------------------------------
