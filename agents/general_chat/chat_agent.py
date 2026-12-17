@@ -1,10 +1,10 @@
 import asyncio
 import os
-import json
 import logging
 from typing import Dict, List, Optional
 
 from core import llm
+from core import chat_memory
 from core.profile import load_profile
 from core.prompts import render
 
@@ -26,51 +26,22 @@ class ChatAgent:
     """A general AI chatbot agent with conversational memory and multimodal (voice/image) support."""
     
     def __init__(self, memory_size: int = 15):
-        self.memory_size = memory_size
-        self.state_dir = os.path.join(os.path.dirname(__file__), "state")
-        os.makedirs(self.state_dir, exist_ok=True)
-        self.memory_file = os.path.join(self.state_dir, "chat_memory.json")
-        self.memories: Dict[str, List[Dict[str, str]]] = self._load_memory()
-        
+        self.memory_size = memory_size  # exchanges kept per user (each is a message and a reply)
+        chat_memory.import_legacy()  # the old chat_memory.json, once
+
         # Personas come from the owner profile (config/profile.toml), never from code
         self.chat_settings = load_profile().chat
 
-    def _load_memory(self) -> Dict[str, List[Dict[str, str]]]:
-        if os.path.exists(self.memory_file):
-            try:
-                with open(self.memory_file, "r", encoding="utf-8") as f:
-                    return json.load(f)
-            except Exception as e:
-                logger.error(f"Failed to load chat memory: {e}")
-        return {}
-
-    def _save_memory(self):
-        try:
-            tmp = f"{self.memory_file}.tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(self.memories, f, indent=2)
-            os.replace(tmp, self.memory_file)
-        except Exception as e:
-            logger.error(f"Failed to save chat memory: {e}")
-
     def clear_memory(self, user_id: str):
         """Wipes the conversation history for a specific user."""
-        if str(user_id) in self.memories:
-            self.memories[str(user_id)] = []
-            self._save_memory()
+        chat_memory.clear(str(user_id))
 
     def _get_history(self, user_id: str) -> List[Dict[str, str]]:
-        if user_id not in self.memories:
-            self.memories[user_id] = []
-        return self.memories[user_id]
+        return chat_memory.history(str(user_id))
 
     def _add_to_history(self, user_id: str, role: str, text: str):
-        history = self._get_history(user_id)
-        history.append({"role": role, "content": text})
-        # Keep only the last N messages to prevent context overflow
-        if len(history) > self.memory_size * 2:
-            self.memories[user_id] = history[-(self.memory_size * 2):]
-        self._save_memory()
+        # Keep only the last N exchanges to prevent context overflow
+        chat_memory.add(str(user_id), role, text, keep=self.memory_size * 2)
 
     async def chat(
         self,

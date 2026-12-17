@@ -18,7 +18,7 @@ def chat(tmp_path, monkeypatch):
     from agents.general_chat.chat_agent import ChatAgent
 
     agent = ChatAgent.__new__(ChatAgent)
-    agent.memory_size, agent.memories, agent.memory_file = 15, {}, str(tmp_path / "m.json")
+    agent.memory_size = 15
     agent.chat_settings = load_profile().chat
     calls = []
 

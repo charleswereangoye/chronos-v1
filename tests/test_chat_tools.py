@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from core import chat_memory
+
 from agents.general_chat import tools
 from agents.general_chat.tools import Route
 from core import markets
@@ -77,7 +79,7 @@ def chat_agent(tmp_path, monkeypatch):
     from core import llm
 
     agent = ChatAgent.__new__(ChatAgent)
-    agent.memory_size, agent.memories, agent.memory_file = 15, {}, str(tmp_path / "m.json")
+    agent.memory_size = 15
     agent.chat_settings = load_profile().chat
     chatted = []
     monkeypatch.setattr(llm, "generate", lambda prompt, **k: chatted.append(str(prompt)) or Completion(text="chat reply", provider="gemini", model="m"))
@@ -89,7 +91,7 @@ async def test_chat_runs_an_action_and_remembers_a_note(chat_agent, monkeypatch)
     monkeypatch.setattr(tools, "route", lambda text: Route(tool="journal"))
     reply = await agent.chat(1, "show my journal")
     assert "journal is empty" in reply and chatted == []  # no chat call: the action answered
-    assert agent.memories["1"] == [{"role": "user", "content": "show my journal"}, {"role": "assistant", "content": "[showed the journal]"}]
+    assert chat_memory.history("1") == [{"role": "user", "content": "show my journal"}, {"role": "assistant", "content": "[showed the journal]"}]
 
 
 async def test_ordinary_chat_makes_no_routing_call(chat_agent, monkeypatch):
