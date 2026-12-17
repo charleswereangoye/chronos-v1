@@ -78,6 +78,47 @@ jobs:
       - name: Licences fit AGPL-3.0 plus a commercial licence
         run: .venv/bin/python -m core.licences
 
+  audit:
+    name: Security audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.5.9"
+          enable-cache: true
+          python-version: "3.12"
+
+      # The exact versions in uv.lock, every extra, no dev tools
+      - name: List the runtime dependencies
+        run: uv export --frozen --all-extras --no-dev --no-hashes --no-emit-project -o audit-requirements.txt
+
+      - name: No known vulnerabilities (PyPI advisory database and OSV)
+        run: uvx pip-audit==2.10.1 --strict --disable-pip --no-deps -r audit-requirements.txt
+
+  typecheck:
+    name: Type check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.5.9"
+          enable-cache: true
+          python-version: "3.12"
+
+      - name: Install every runtime dependency
+        run: uv sync --frozen --all-extras --no-dev
+
+      - name: Pyright (settings in pyrightconfig.json)
+        run: npx --yes pyright@1.1.414
+
   secret-scan:
     name: Secret scan
     runs-on: ubuntu-latest

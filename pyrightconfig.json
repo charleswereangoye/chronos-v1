@@ -1,4 +1,9 @@
 {
   "venvPath": ".",
-  "venv": ".venv"
+  "venv": ".venv",
+  "pythonVersion": "3.12",
+  "include": ["core", "shared", "orchestrator", "agents"],
+  "exclude": ["**/vendor", "**/__pycache__", ".venv", "venv"],
+  "typeCheckingMode": "basic",
+  "reportMissingModuleSource": "none"
 }

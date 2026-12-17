@@ -33,13 +33,13 @@ jobs = [
 social = [
     "playwright>=1.66,<2",
     "twifork>=2.5,<3",        # provides the `twikit` module
-    "pillow>=11.3,<12",
+    "pillow>=13,<14",
 ]
 media = [
     "moviepy==2.2.1",
     "numpy>=2.5,<3",
     "scipy>=1.18,<2",
-    "pillow>=11.3,<12",
+    "pillow>=13,<14",
     "yt-dlp>=2026.12.12",
 ]
 # Daily Briefing: reading a calendar's iCal link (repeating events, time zones)
@@ -69,6 +69,10 @@ dev = [
 
 [tool.uv]
 package = false
+# moviepy 2.2.1 (the latest) still caps pillow below 12, but pillow 11.x has 96 published
+# security advisories (5 critical), fixed only in pillow 13. Override the cap; the reel and
+# clip tests check moviepy still works with it.
+override-dependencies = ["pillow>=13,<14"]
 
 [tool.ruff]
 target-version = "py312"
