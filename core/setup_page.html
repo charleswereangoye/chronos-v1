@@ -19,6 +19,7 @@
     --r: 12px; --r-sm: 8px;
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   html, body { height: 100%; }
   body {
     margin: 0; background: var(--bg); color: var(--text);
@@ -169,6 +170,41 @@
   .toast.show { transform: none; opacity: 1; }
   .toast svg { color: var(--ok); }
 
+  /* Profile editor */
+  .pf-group { margin-top: 28px; }
+  .pf-group > h2 { font-size: 15px; font-weight: 600; margin: 0 0 4px; }
+  .pf-group > p { color: var(--muted); font-size: 13px; margin: 0 0 12px; }
+  .grid-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; }
+  .grid-fields .wide { grid-column: 1 / -1; }
+  .pf label { display: block; font-size: 12.5px; font-weight: 500; color: var(--muted); margin-bottom: 6px; }
+  .pf label .req { color: var(--warn); }
+  .pf input, .pf textarea, .pf select {
+    width: 100%; padding: 9px 12px; border-radius: var(--r-sm); border: 1px solid var(--line-2);
+    background: var(--bg); color: var(--text); font: inherit; transition: border-color .15s;
+  }
+  .pf textarea { min-height: 84px; resize: vertical; line-height: 1.5; }
+  .pf input:hover, .pf textarea:hover, .pf select:hover { border-color: var(--line-hover); }
+  .pf input:focus, .pf textarea:focus, .pf select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .pf .help { color: var(--faint); font-size: 12px; margin-top: 6px; }
+  .item + .item { margin-top: 10px; }
+  .item-head { display: flex; align-items: center; gap: 6px; margin-bottom: 14px; }
+  .item-head b { font-size: 14px; margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .icon-btn { width: 30px; height: 30px; border-radius: 6px; border: 1px solid var(--line-2); background: none; color: var(--muted); cursor: pointer; display: grid; place-items: center; }
+  .icon-btn:hover:not(:disabled) { color: var(--text); background: var(--hover); }
+  .icon-btn:disabled { opacity: .35; cursor: default; }
+  .icon-btn.danger:hover { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, transparent); }
+  .add { margin-top: 10px; width: 100%; justify-content: center; border-style: dashed; color: var(--muted); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--bg); }
+  .chips:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .chips .chip-x { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border-radius: 6px; background: var(--panel-2); border: 1px solid var(--line); font-size: 13px; }
+  .chips .chip-x button { border: 0; background: none; color: var(--faint); cursor: pointer; padding: 0 4px; font-size: 15px; line-height: 1; }
+  .chips .chip-x button:hover { color: var(--bad); }
+  .pf .chips input { flex: 1; min-width: 160px; border: 0; padding: 4px 6px; background: transparent; box-shadow: none; }
+  .callout.bad { border-color: color-mix(in srgb, var(--bad) 40%, transparent); color: var(--text); }
+  .callout.bad svg { color: var(--bad); }
+  .callout .btn { margin-left: auto; height: 32px; }
+  .dirty { color: var(--accent-text) !important; }
+
   @media (max-width: 900px) {
     .app { grid-template-columns: 1fr; }
     .rail { position: static; height: auto; padding: 20px; }
@@ -192,9 +228,9 @@
   <aside class="rail">
     <div class="brand">
       <div class="wordmark" role="img" aria-label="Chronos"><svg class="c" aria-hidden="true"><use href="#mark"/></svg><span aria-hidden="true">hronos</span></div>
-      <div class="sub">Setup</div>
+      <div class="sub" id="mode-name">Setup</div>
     </div>
-    <div class="progress"><div class="bar"><i id="bar"></i></div><small id="progress-text"></small></div>
+    <div class="progress" id="progress"><div class="bar"><i id="bar"></i></div><small id="progress-text"></small></div>
     <ol class="steps" id="steps" aria-label="Setup steps"></ol>
     <div class="foot"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span>Runs only on this computer. Keys are saved to your <code>.env</code> and never shown again.</span></div>
   </aside>
@@ -207,6 +243,7 @@
 <script>
 const base = location.pathname.replace(/\/$/, "");
 let S = null, step = 0, edits = {}, disabled = new Set(), visited = new Set([0]), clearing = new Set(), replacing = new Set();
+let P = null, pDirty = false, mode = "setup";  // P: the profile being edited; mode: "setup" (first run) or "settings"
 
 const ICON = {
   check: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
@@ -216,6 +253,11 @@ const ICON = {
   eyeOff: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18M10.6 5.1A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a10 10 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>',
   chevron: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>',
   external: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
+  up: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 15 6-6 6 6"/></svg>',
+  down: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
+  trash: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
+  plus: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  refresh: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.9-4M4 4v4h4M4 13a8 8 0 0 0 14.9 4M20 20v-4h-4"/></svg>',
   arrow: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
   info: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>',
   bot: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 4 3 11l6 2 2 6 3-4 5 4 2-15Z"/></svg>',
@@ -234,11 +276,12 @@ const plain = s => String(s ?? "").replace(/^[^\p{L}\p{N}]+/u, "").trim();  // m
 
 
 function steps() {
-  const list = [{ id: "welcome", title: "Welcome" }];
+  const list = [{ id: "welcome", title: mode === "settings" ? "Overview" : "Welcome" }];
   for (const s of S.sections.filter(s => !s.agent)) list.push(s);
-  list.push({ id: "agents", title: "Choose agents" });
+  list.push({ id: "agents", title: mode === "settings" ? "Agents" : "Choose agents" });
+  list.push({ id: "profile", title: "Your profile" });
   for (const s of S.sections.filter(s => s.agent)) list.push({ ...s, off: disabled.has(s.agent) });
-  list.push({ id: "finish", title: "Review and finish" });
+  list.push({ id: "finish", title: mode === "settings" ? "Review" : "Review and finish" });
   return list;
 }
 
@@ -248,13 +291,14 @@ function sectionComplete(s) {
 
 function renderRail(list) {
   const doneCount = list.filter((s, i) => i < step || (s.keys && sectionComplete(s))).length;
+  $("progress").hidden = mode === "settings";  // settings is a place you visit, not steps to finish
   $("bar").style.width = Math.round((step / (list.length - 1)) * 100) + "%";
   $("progress-text").textContent = `Step ${step + 1} of ${list.length}`;
   $("steps").innerHTML = list.map((s, i) => {
     const done = i !== step && (s.keys ? sectionComplete(s) : visited.has(i) && i < step);
     const cls = [i === step ? "current" : "", done ? "done" : "", s.off ? "off" : ""].join(" ");
     return `<li class="${cls}"><button onclick="go(${i})" ${i === step ? 'aria-current="step"' : ""}>
-      <span class="dot">${done ? ICON.check : i + 1}</span><span class="label">${esc(s.title)}</span>${s.off ? '<span class="tag">Off</span>' : ""}</button></li>`;
+      <span class="dot">${done ? ICON.check : mode === "settings" ? "" : i + 1}</span><span class="label">${esc(s.title)}</span>${s.off ? '<span class="tag">Off</span>' : ""}</button></li>`;
   }).join("");
   void doneCount;
 }
@@ -275,8 +319,8 @@ function render() {
     const ready = !missingRequired().length && S.sections.find(s => s.id === "ai").keys.some(k => k.set);
     const saved = S.sections.flatMap(s => s.keys).filter(k => k.set).length;
     m.innerHTML = (ready
-      ? header("Already set up", "Chronos is set up",
-        `${saved} settings are saved and every required one is there. Nothing changes unless you edit something and continue, so it's safe to look around.`) +
+      ? header(mode === "settings" ? "Settings" : "Already set up", "Chronos is set up",
+        `${saved} settings are saved and every required one is there. Nothing changes until you press Save, so it's safe to look around.`) +
         `<div class="card ready"><span class="state-ic ok">${ICON.check}</span><div><b>Ready to run</b><p>Check a key with its Test button, or open Review to see everything at once.</p></div>
          <button class="btn" onclick="go(steps().length - 1)">Review</button></div>`
       : header("Get started", "Set up Chronos",
@@ -287,7 +331,7 @@ function render() {
         ${feature(ICON.grid, "Only the agents you want", "Switched-off agents disappear from the bot menu.")}
         ${feature(ICON.shield, "Stays on this computer", "Keys are written to .env, readable only by your user.")}
       </div>
-      <div class="callout" style="margin-top:20px">${ICON.info}<span>Come back any time with <code>uv run python -m core.setup</code>. Saved keys show as Saved, and you can replace or remove them.</span></div>`;
+      <div class="callout" style="margin-top:20px">${ICON.info}<span>Come back any time with <code>uv run python -m core.settings</code>. Saved keys show as Saved, and you can replace or remove them.</span></div>`;
     next = "Start";
   } else if (cur.id === "agents") {
     const on = S.agents.filter(a => !disabled.has(a.name)).length;
@@ -295,6 +339,8 @@ function render() {
       `Each agent works on its own. Switch off what you don't need: its Telegram menu entry and commands go with it. <b style="color:var(--text)">${on} of ${S.agents.length}</b> switched on.`) +
       `<div class="agents">${S.agents.map(agentCard).join("")}</div>
       <div class="callout" style="margin-top:20px">${ICON.info}<span>To add your own agent, put a folder with an <code>agent.toml</code> in <code>agents/</code>. It shows up here.</span></div>`;
+  } else if (cur.id === "profile") {
+    m.innerHTML = profileView();
   } else if (cur.id === "finish") {
     m.innerHTML = header("Almost done", "Review and finish", missingRequired().length
       ? "A few required settings are still empty. The bot won't start without them."
@@ -315,10 +361,143 @@ function render() {
       `<div class="stack">${cur.keys.map(keyCard).join("")}</div>`;
   }
 
-  const isLast = step === list.length - 1;
+  renderActions();
+}
+
+function renderActions() {
+  const list = steps(), isLast = step === list.length - 1;
+  if (mode === "settings") {
+    $("actions").innerHTML = `<span class="hint ${isDirty() ? "dirty" : ""}" id="hint">${isDirty() ? "You have unsaved changes." : "Everything is saved."}</span>
+      ${isLast ? '<button class="btn ghost" onclick="finish()">Close settings</button>' : ""}
+      <button class="btn primary" id="next" onclick="saveHere()" ${isDirty() ? "" : "disabled"}>Save changes</button>`;
+    return;
+  }
+  const next = { welcome: "Start", finish: "Save and finish" }[list[step].id] || (list[step].off ? "Skip" : "Continue");
   $("actions").innerHTML = `<span class="hint">${isLast ? "" : "Your changes are saved when you continue."}</span>
     <button class="btn ghost" onclick="go(step - 1)" ${step === 0 ? "disabled" : ""}>Back</button>
     <button class="btn primary" id="next" onclick="${isLast ? "finish()" : "saveAndNext()"}">${esc(next)} ${isLast ? "" : ICON.arrow}</button>`;
+}
+
+// ---- profile editor ----------------------------------------------------------------------------------
+const SENIORITY = ["intern", "entry-level", "junior", "mid-level", "senior"];
+const LISTS = {
+  "career.experience": { title: "Experience", noun: "role", label: x => [x.role, x.company].filter(Boolean).join(" at ") || "New role",
+    fields: [["role", "Role", 1], ["company", "Company", 1], ["duration", "Dates", 0, "e.g. Jan 2026 - Present"], ["highlights", "What you did, one per line", 0, "", "lines"]],
+    blank: () => ({ role: "", company: "", duration: "", highlights: [] }) },
+  "career.projects": { title: "Projects", noun: "project", label: x => x.name || "New project",
+    fields: [["name", "Name", 1], ["role", "Your role"], ["stack", "Stack", 0, "e.g. Python, FastAPI, Docker"], ["highlights", "Highlights, one per line", 0, "", "lines"]],
+    blank: () => ({ name: "", role: "", stack: "", highlights: [] }) },
+  "career.education": { title: "Education", noun: "entry", label: x => x.degree || "New entry",
+    fields: [["degree", "Degree or certificate", 1], ["institution", "Institution", 1], ["location", "Location"], ["year", "Years", 0, "e.g. 2024 - 2028"]],
+    blank: () => ({ degree: "", institution: "", location: "", year: "" }) },
+};
+
+async function loadProfile() {
+  P = await api("/api/profile");
+  P._personas = Object.entries(P.chat.personas || {});
+}
+const getP = path => path.split(".").reduce((o, k) => o?.[k], P);
+function setP(path, value) {
+  const keys = path.split("."), last = keys.pop();
+  keys.reduce((o, k) => o[k], P)[last] = value;
+  pDirty = true; changed();
+}
+function setLines(path, text) { setP(path, text.split("\n").map(x => x.trim()).filter(Boolean)); }
+
+function pField(label, path, { required = false, placeholder = "", kind = "text", wide = false, help = "" } = {}) {
+  const id = "p_" + path.replace(/\W/g, "_"), v = getP(path);
+  const control = kind === "textarea" ? `<textarea id="${id}" oninput="setP('${path}', this.value)" placeholder="${esc(placeholder)}">${esc(v)}</textarea>`
+    : kind === "lines" ? `<textarea id="${id}" oninput="setLines('${path}', this.value)" placeholder="${esc(placeholder)}">${esc((v || []).join("\n"))}</textarea>`
+    : `<input id="${id}" type="${kind}" value="${esc(v)}" placeholder="${esc(placeholder)}" oninput="setP('${path}', this.value)" ${required ? "required" : ""}>`;
+  return `<div class="${wide || kind === "textarea" || kind === "lines" ? "wide" : ""}"><label for="${id}">${esc(label)}${required ? ' <span class="req">*</span>' : ""}</label>${control}${help ? `<div class="help">${esc(help)}</div>` : ""}</div>`;
+}
+
+function chipsField(label, path, help) {
+  const items = getP(path) || [];
+  return `<div class="wide"><label for="chip_in">${esc(label)}</label><div class="chips">
+    ${items.map((x, i) => `<span class="chip-x">${esc(x)}<button type="button" aria-label="Remove ${esc(x)}" onclick="chipRemove('${path}', ${i})">&times;</button></span>`).join("")}
+    <input id="chip_in" placeholder="Type a skill, then Enter" onkeydown="chipKey(event, '${path}')" onblur="chipAdd('${path}', this)"></div>
+    <div class="help">${esc(help)}</div></div>`;
+}
+function chipKey(e, path) {
+  if (e.key === "Enter" || e.key === ",") { e.preventDefault(); chipAdd(path, e.target); $("chip_in").focus(); }
+  else if (e.key === "Backspace" && !e.target.value && getP(path).length) chipRemove(path, getP(path).length - 1, true);
+}
+function chipAdd(path, input) {
+  const values = input.value.split(",").map(x => x.trim()).filter(Boolean);
+  if (!values.length) return;
+  const list = getP(path);
+  values.forEach(v => { if (!list.some(x => x.toLowerCase() === v.toLowerCase())) list.push(v); });
+  input.value = ""; pDirty = true; render(); $("chip_in").focus();
+}
+function chipRemove(path, i, refocus) { getP(path).splice(i, 1); pDirty = true; render(); if (refocus) $("chip_in").focus(); }
+
+function listBlock(path, intro) {
+  const spec = LISTS[path], items = getP(path);
+  const cards = items.map((x, i) => `<div class="card item">
+    <div class="item-head"><b>${esc(spec.label(x))}</b>
+      <button class="icon-btn" aria-label="Move up" onclick="moveItem('${path}', ${i}, -1)" ${i === 0 ? "disabled" : ""}>${ICON.up}</button>
+      <button class="icon-btn" aria-label="Move down" onclick="moveItem('${path}', ${i}, 1)" ${i === items.length - 1 ? "disabled" : ""}>${ICON.down}</button>
+      <button class="icon-btn danger" aria-label="Remove" onclick="removeItem('${path}', ${i})">${ICON.trash}</button></div>
+    <div class="grid-fields">${spec.fields.map(([k, label, req, ph, kind]) => pField(label, `${path}.${i}.${k}`, { required: !!req, placeholder: ph || "", kind: kind || "text" })).join("")}</div></div>`).join("");
+  return `<section class="pf-group"><h2>${spec.title}</h2><p>${intro}</p>${cards}
+    <button class="btn add" onclick="addItem('${path}')">${ICON.plus}Add ${spec.noun}</button></section>`;
+}
+function addItem(path) { getP(path).push(LISTS[path].blank()); pDirty = true; render(); }
+function removeItem(path, i) {
+  const x = getP(path)[i];
+  if (!confirm(`Remove "${LISTS[path].label(x)}"? It's deleted when you save.`)) return;
+  getP(path).splice(i, 1); pDirty = true; render();
+}
+function moveItem(path, i, by) { const a = getP(path); [a[i], a[i + by]] = [a[i + by], a[i]]; pDirty = true; render(); }
+
+function personasBlock() {
+  const rows = P._personas.map(([name, text], i) => `<div class="card item"><div class="item-head"><b>${esc(name || "New persona")}</b>
+      <button class="icon-btn danger" aria-label="Remove" onclick="removePersona(${i})" ${P._personas.length < 2 ? "disabled" : ""}>${ICON.trash}</button></div>
+    <div class="grid-fields"><div><label for="pn_${i}">Name</label><input id="pn_${i}" value="${esc(name)}" oninput="renamePersona(${i}, this.value)"></div>
+    <div class="wide"><label for="pt_${i}">How Chronos should behave</label><textarea id="pt_${i}" oninput="P._personas[${i}][1] = this.value; pDirty = true; changed()">${esc(text)}</textarea></div></div></div>`).join("");
+  const names = P._personas.map(([n]) => n).filter(Boolean);
+  return `<section class="pf-group"><h2>Chat personas</h2><p>The voices the chat assistant can take. You switch between them in Telegram.</p>
+    <div class="card pf" style="margin-bottom:10px"><label for="p_default">Default persona</label><select id="p_default" onchange="setP('chat.default_persona', this.value)">
+      ${names.map(n => `<option ${n === P.chat.default_persona ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></div>
+    <div class="pf">${rows}</div><button class="btn add" onclick="P._personas.push(['', '']); pDirty = true; render()">${ICON.plus}Add persona</button></section>`;
+}
+function renamePersona(i, name) {
+  if (P.chat.default_persona === P._personas[i][0]) P.chat.default_persona = name;
+  P._personas[i][0] = name; pDirty = true; changed();
+}
+function removePersona(i) { if (confirm("Remove this persona? It's deleted when you save.")) { P._personas.splice(i, 1); pDirty = true; render(); } }
+
+async function refreshCv() {
+  const r = await api("/api/refresh-cv", {});
+  toast(r.refreshed ? "Done. The next CV pulls GitHub and LinkedIn again." : "Already fresh. The next CV pulls GitHub and LinkedIn.");
+}
+
+function profileView() {
+  const seniority = `<div><label for="p_sen">Level</label><select id="p_sen" onchange="setP('career.seniority_level', this.value)">
+    ${SENIORITY.map(x => `<option ${x === P.career.seniority_level ? "selected" : ""}>${x}</option>`).join("")}</select></div>`;
+  return header("Profile", "Your profile",
+      "Who Chronos works for. The jobs agent starts every CV and cover letter from this, then adds your latest GitHub and LinkedIn on top, so new repositories, skills and roles appear without you editing anything here.") +
+    `<div class="callout bad" id="perr" hidden role="alert">${ICON.alert}<span></span></div>
+    ${P.is_example ? `<div class="callout" style="margin-bottom:12px">${ICON.info}<span>This is the example profile. Replace it with your own details and save.</span></div>` : ""}
+    <div class="callout">${ICON.refresh}<span>Live data wins: if LinkedIn shows a newer role or GitHub new skills, CVs use those. Saving here makes the next CV pull them again straight away.</span>
+      <button class="btn" onclick="refreshCv()">Refresh now</button></div>
+    <div class="pf">
+    <section class="pf-group"><h2>About you</h2><p>Shown on every CV and cover letter, exactly as written.</p><div class="card"><div class="grid-fields">
+      ${pField("Full name", "owner.name", { required: true })}${pField("Location", "owner.location", { placeholder: "e.g. Nairobi, Kenya (remote)" })}
+      ${pField("Email", "owner.email", { kind: "email" })}${pField("Phone", "owner.phone", { kind: "tel" })}</div></div></section>
+    <section class="pf-group"><h2>Links</h2><p>Your GitHub link also tells the jobs agent whose repositories to read.</p><div class="card"><div class="grid-fields">
+      ${pField("GitHub", "links.github", { placeholder: "github.com/you" })}${pField("LinkedIn", "links.linkedin", { placeholder: "linkedin.com/in/you" })}
+      ${pField("Portfolio", "links.portfolio", { placeholder: "yoursite.com", wide: true })}</div></div></section>
+    <section class="pf-group"><h2>Career</h2><p>Your starting point. LinkedIn and GitHub update it when they show something newer.</p><div class="card"><div class="grid-fields">
+      ${pField("Title", "career.title", { placeholder: "e.g. Backend Engineer" })}${seniority}
+      ${pField("What you're looking for", "career.current_status", { placeholder: "e.g. Looking for a remote backend role", wide: true })}
+      ${pField("Summary", "career.summary", { kind: "textarea", placeholder: "Two or three sentences about you" })}
+      ${chipsField("Skills", "career.skills", "Press Enter or a comma after each one. GitHub adds the languages and tools it finds in your repositories.")}</div></div></section>
+    ${listBlock("career.experience", "Most recent first. Use the arrows to reorder.")}
+    ${listBlock("career.projects", "The ones you'd like on a CV. GitHub adds your newer repositories.")}
+    ${listBlock("career.education", "Degrees, diplomas and certificates.")}
+    ${personasBlock()}</div>`;
 }
 
 function feature(icon, title, text) {
@@ -397,7 +576,7 @@ function row(kind, icon, name, meta, fix) {
 function missingRequired() { return S.sections.flatMap(s => s.keys).filter(k => k.required && !k.set); }
 
 function edit(name, value) {
-  edits[name] = value;
+  edits[name] = value; changed();
   const el = $("m_" + name);
   el.className = "status";
   el.innerHTML = value ? '<span class="pip"></span>Not saved yet' : "";
@@ -413,7 +592,7 @@ function reveal(name, btn) {
 function replaceKey(name) { replacing.add(name); render(); $("f_" + name).focus(); }
 function keepKey(name) { replacing.delete(name); delete edits[name]; render(); }
 function removeKey(name) { clearing.has(name) ? clearing.delete(name) : clearing.add(name); render(); }
-function toggle(name) { disabled.has(name) ? disabled.delete(name) : disabled.add(name); }
+function toggle(name) { disabled.has(name) ? disabled.delete(name) : disabled.add(name); changed(); }
 function go(i) { step = i; render(); window.scrollTo({ top: 0 }); }
 
 async function copy(btn, text) {
@@ -438,6 +617,58 @@ async function test(name) {
   }
 }
 
+function agentsChanged() {
+  const now = new Set(S.agents.filter(a => !a.enabled).map(a => a.name));
+  return now.size !== disabled.size || [...now].some(n => !disabled.has(n));
+}
+function isDirty() {
+  return pDirty || clearing.size > 0 || agentsChanged() || Object.values(edits).some(v => String(v).trim() !== "");
+}
+function changed() {  // after any edit: refresh the save bar without redrawing the form (keeps focus)
+  if (mode === "settings") {
+    const h = $("hint"), b = $("next");
+    if (h) { h.textContent = isDirty() ? "You have unsaved changes." : "Everything is saved."; h.classList.toggle("dirty", isDirty()); }
+    if (b) b.disabled = !isDirty();
+  }
+}
+window.addEventListener("beforeunload", e => { if (isDirty()) e.preventDefault(); });
+
+async function saveProfileNow() {
+  if (!pDirty) return true;
+  const body = { owner: P.owner, links: P.links, career: P.career,
+    chat: { default_persona: P.chat.default_persona, personas: Object.fromEntries(P._personas.filter(([n]) => n.trim()).map(([n, t]) => [n.trim(), t])) } };
+  const r = await fetch(base + "/api/profile", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json();
+  if (!r.ok) { showProfileError(j.error || "The profile couldn't be saved."); return false; }
+  await loadProfile(); pDirty = false;
+  toast(j.cv_profile_refreshed ? "Profile saved. The next CV pulls GitHub and LinkedIn again." : "Profile saved");
+  return true;
+}
+
+function showProfileError(message) {
+  if (steps()[step].id !== "profile") go(steps().findIndex(s => s.id === "profile"));
+  const el = $("perr");
+  el.hidden = false;
+  el.querySelector("span").textContent = "Not saved. " + profileErrorText(message);
+  el.scrollIntoView({ block: "center" });
+}
+
+function profileErrorText(message) {  // "career > experience > 0 > company: Field required" -> plain words
+  const [where, what] = message.split(/:\s(.+)/);
+  const parts = where.split(" > ");
+  const names = { owner: "About you", links: "Links", career: "Career", chat: "Chat", experience: "Experience", projects: "Projects", education: "Education" };
+  const readable = parts.map(x => /^\d+$/.test(x) ? `entry ${+x + 1}` : names[x] || x.replace(/_/g, " ")).join(", ");
+  return `${readable}: ${what === "Field required" ? "this can't be empty." : what}`;
+}
+
+async function saveHere() {
+  const btn = $("next"); btn.disabled = true;
+  try {
+    if (!(await saveProfileNow())) { btn.disabled = false; return; }
+    await persist(); render();
+  } catch { btn.disabled = false; toast("Couldn't save. Is the settings page still running?"); }
+}
+
 function payload() {
   return { env: Object.fromEntries(Object.entries(edits).filter(([, v]) => String(v).trim() !== "")), clear: [...clearing], disabled: [...disabled] };
 }
@@ -451,11 +682,15 @@ async function persist() {
 
 async function saveAndNext() {
   const btn = $("next"); btn.disabled = true;
-  try { await persist(); go(step + 1); } catch { btn.disabled = false; toast("Couldn't save. Is the setup server still running?"); }
+  try {
+    if (!(await saveProfileNow())) { btn.disabled = false; return; }
+    await persist(); go(step + 1);
+  } catch { btn.disabled = false; toast("Couldn't save. Is the setup server still running?"); }
 }
 
 async function finish() {
-  const btn = $("next"); btn.disabled = true;
+  const btn = $("next"); if (btn) btn.disabled = true;
+  if (!(await saveProfileNow())) { if (btn) btn.disabled = false; return; }
   const r = await api("/api/finish", payload());
   S = await api("/api/state"); edits = {}; clearing = new Set(); replacing = new Set();
   render();
@@ -469,8 +704,14 @@ async function finish() {
 }
 
 (async () => {
-  S = await api("/api/state");
+  [S] = await Promise.all([api("/api/state"), loadProfile()]);
   disabled = new Set(S.agents.filter(a => !a.enabled).map(a => a.name));
+  // Already set up: this is Settings, a place you come back to, not a first-run wizard.
+  if (!missingRequired().length && S.sections.find(s => s.id === "ai").keys.some(k => k.set)) {
+    mode = "settings";
+    document.title = "Chronos settings";
+    $("mode-name").textContent = "Settings";
+  }
   render();
 })();
 </script>

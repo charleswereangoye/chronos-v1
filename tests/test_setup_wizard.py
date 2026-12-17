@@ -25,6 +25,7 @@ def files(tmp_path, monkeypatch):
     env = tmp_path / ".env"
     profile = tmp_path / "profile.toml"
     monkeypatch.setattr(setup, "ENV_PATH", env)
+    monkeypatch.setattr(setup, "JOBS_PROFILE_CACHE", tmp_path / "base_profile_cache.json")
     monkeypatch.setenv("CHRONOS_PROFILE", str(profile))
     from core.profile import load_profile, profile_path
 
@@ -227,3 +228,127 @@ def test_page_colours_come_only_from_the_theme_tokens():
 def test_saved_secrets_render_as_filled_not_as_an_empty_box():
     page = setup.PAGE.read_text(encoding="utf-8")
     assert "saved-value" in page and "replaceKey(" in page and "Saved in .env" in page
+
+
+
+# --- the profile editor ------------------------------------------------------------------------
+
+
+def _editable():
+    state = setup.profile_state()
+    return {k: state[k] for k in setup.EDITABLE_PROFILE}
+
+
+def test_profile_edits_are_saved_and_other_sections_kept(files):
+    import tomllib
+
+    _, profile = files
+    setup.set_disabled_agents(["social"])  # creates the profile; a section the editor doesn't own
+    data = _editable()
+    data["owner"]["name"] = "Jane Doe"
+    data["career"]["skills"].append('Quotes "and" back\\slash, ünïcode')
+    data["career"]["experience"].insert(0, {"role": "Engineer", "company": "Acme", "duration": "2026", "highlights": ["Shipped it"]})
+    data["chat"]["personas"]["Coach"] = "Line one\nline two"
+    setup.save_profile(data)
+
+    saved = tomllib.loads(profile.read_text())
+    assert saved["owner"]["name"] == "Jane Doe"
+    assert saved["career"]["skills"][-1] == 'Quotes "and" back\\slash, ünïcode'
+    assert saved["career"]["experience"][0]["company"] == "Acme"
+    assert saved["chat"]["personas"]["Coach"] == "Line one\nline two"
+    assert saved["agents"]["disabled"] == ["social"]  # untouched
+    assert stat.S_IMODE(os.stat(profile).st_mode) == 0o600
+    backup = profile.with_name("profile.toml.bak")
+    assert backup.exists() and stat.S_IMODE(os.stat(backup).st_mode) == 0o600
+    from core.profile import load_profile
+
+    assert load_profile().owner.name == "Jane Doe"  # read back without a restart
+
+
+@pytest.mark.parametrize("change, message", [
+    (lambda d: d["owner"].update(name="  "), "owner > name"),
+    (lambda d: d["career"]["experience"].append({"role": "Engineer", "company": ""}), "experience > 1 > company"),
+    (lambda d: d["career"]["education"].append({"degree": "BSc", "institution": " "}), "education > 1 > institution"),
+    (lambda d: d["career"].update(skills="not a list"), "career > skills"),
+])
+def test_invalid_profiles_are_refused_and_nothing_is_written(files, change, message):
+    _, profile = files
+    setup.set_disabled_agents([])
+    before = profile.read_bytes()
+    data = _editable()
+    change(data)
+    with pytest.raises(ValueError, match=message):
+        setup.save_profile(data)
+    assert profile.read_bytes() == before
+
+
+def test_saving_the_profile_makes_the_next_cv_rebuild(files):
+    setup.JOBS_PROFILE_CACHE.write_text("{}")
+    result = setup.save_profile(_editable())
+    assert result["cv_profile_refreshed"] and not setup.JOBS_PROFILE_CACHE.exists()
+
+
+async def test_after_a_save_the_next_cv_still_uses_live_github_and_linkedin(files, monkeypatch, tmp_path):
+    """The editor only changes the starting profile; GitHub and LinkedIn are still read every time."""
+    from agents.job_seeking import profile_synthesizer as ps
+
+    data = _editable()
+    data["owner"]["name"] = "Jane Doe"
+    data["career"]["skills"] = ["Python"]
+    setup.save_profile(data)
+
+    calls = []
+
+    class FakeGithub:
+        def fetch_user_data(self):
+            calls.append("github")
+            return {"repos": [{"name": "new-repo", "language": "Rust"}]}
+
+    class FakeLinkedin:
+        async def scrape_profile(self):
+            calls.append("linkedin")
+            return {"headline": "Senior Engineer at NewCo"}
+
+    class FakeResume:
+        def extract_text(self):
+            return ""
+
+    sent = {}
+
+    def fake_render(name, **parts):
+        sent.update(parts)
+        return "prompt"
+
+    monkeypatch.setattr(ps, "GithubFetcher", FakeGithub)
+    monkeypatch.setattr(ps, "LinkedinScraper", FakeLinkedin)
+    monkeypatch.setattr(ps, "ResumeParser", FakeResume)
+    monkeypatch.setattr(ps, "render", fake_render)
+    monkeypatch.setattr(ps, "generate_json_with_failover", lambda **kw: json.loads(sent["base_profile"]))
+    synth = ps.ProfileSynthesizer()
+    synth.cache_file = str(tmp_path / "cache.json")
+
+    profile = await synth.get_base_profile()
+    assert calls == ["github", "linkedin"]  # both live sources were read
+    assert "new-repo" in sent["github"] and "NewCo" in sent["linkedin"]
+    assert json.loads(sent["base_profile"])["name"] == "Jane Doe"  # the edited profile is the starting point
+    assert profile["name"] == "Jane Doe"
+
+
+def test_profile_api(files):
+    server, url, _ = setup.serve(open_browser=False)
+    try:
+        status, body = _get(url + "api/profile")
+        assert status == 200 and json.loads(body)["owner"]["name"]
+        req = urllib.request.Request(url + "api/profile", data=json.dumps({"owner": {"name": ""}}).encode(),
+                                     method="POST", headers={"Content-Type": "application/json"})
+        with pytest.raises(urllib.error.HTTPError) as err:
+            urllib.request.urlopen(req, timeout=5)
+        assert err.value.code == 400 and "name" in json.loads(err.value.read())["error"]
+    finally:
+        server.shutdown()
+
+
+def test_settings_is_the_same_page():
+    import importlib
+
+    assert importlib.import_module("core.settings").run is setup.run

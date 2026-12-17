@@ -19,7 +19,7 @@ Five agents cover a working day: social media, job hunting, markets, a daily bri
 
 </div>
 
-The five agents mirror the author's own routine (a developer who trades and runs a trading-humour page). Keep the ones you need, switch the rest off on the setup page, or add your own: each agent is a plug-in folder.
+The five agents mirror the author's own routine (a developer who trades and runs a trading-humour page). Keep the ones you need, switch the rest off in Chronos Settings, or add your own: each agent is a plug-in folder.
 
 ---
 
@@ -49,10 +49,10 @@ cd chronos-v1
 uv sync --extra bot
 uv run playwright install --only-shell chromium   # the jobs and social agents render with it
 
-# 2. Configure: a setup page opens in your browser. It asks for each key, says where
-#    to get it, tests it, and lets you switch agents on or off.
-uv run python -m core.setup
-#    It also creates config/profile.toml: fill in who Chronos works for there.
+# 2. Configure: Chronos Settings opens in your browser. The first time, it walks you
+#    through each key (where to get it, with a Test button), the agents to switch on,
+#    and your profile. After that it opens as Settings for everyday changes.
+uv run python -m core.settings
 
 # 3. Check: lists what's ready and what's missing, without printing any key
 uv run python -m core.doctor
@@ -61,7 +61,7 @@ uv run python -m core.doctor
 uv run python orchestrator/telegram_orchestrator.py
 ```
 
-The setup page runs only on this computer (127.0.0.1, behind a one-time link) and never shows a saved key again. Starting the bot before setup opens it too. Prefer editing by hand? `cp .env.example .env` works as before.
+Chronos Settings runs only on this computer (127.0.0.1, behind a one-time link) and never shows a saved key again. Open it any time to change keys, switch agents on or off, or edit your profile (contact details, skills, experience, projects, education and chat personas) without touching a file. Starting the bot before setup opens it too. Prefer editing by hand? `cp .env.example .env` works as before.
 
 The minimum `.env` is `TELEGRAM_BOT_TOKEN`, `OWNER_TELEGRAM_ID` (your numeric Telegram ID: the bot answers no one else) and one AI key, for example `GEMINI_API_KEY`. Start with `DRY_RUN=true` to see what would be published without publishing it.
 
@@ -87,7 +87,7 @@ The image installs the `bot` group. To add others, set the build argument, e.g. 
 | `config/strategy.example.toml` → `config/strategy.toml` | Your trading strategy as settings, including the scan windows. The example is the author's SMC model | the example only |
 | `config/models.toml` | The optional small models, pinned and checksummed | yes |
 
-Local files override the shared ones key by key, so you only write what you change. The setup page (`uv run python -m core.setup`) edits `.env` and the agent switches for you, and shows what's already saved.
+Local files override the shared ones key by key, so you only write what you change. Chronos Settings (`uv run python -m core.settings`) edits `.env`, the agent switches and your profile for you, and shows what's already saved. Saving the profile keeps a backup (`profile.toml.bak`). CVs still add your latest GitHub and LinkedIn on top of it.
 
 ## Telegram commands
 

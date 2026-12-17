@@ -26,6 +26,8 @@ code, agents as plug-ins, one gateway for every AI call, and code (not the AI) b
 
 ### Setup page
 
+- **Chronos Settings** (`uv run python -m core.settings`; `core.setup` still works): the first time it's a step-by-step setup, after that it opens as Settings, with Save instead of steps.
+- **Profile editor:** contact details, links, career, skills, experience, projects, education and chat personas, edited in the page instead of `config/profile.toml`. Each save is validated (an entry can't lose its company or degree), keeps the other sections, writes a `profile.toml.bak` backup, and makes the next CV pull GitHub and LinkedIn again at once.
 - `uv run python -m core.setup` opens a local setup page: every key with where to get it and a Test button, and a switch per agent. Starting the bot before it's set up opens the page.
 - A switched-off agent leaves the Telegram menu at once (the profile is re-read when it changes), and its commands answer that it is off.
 

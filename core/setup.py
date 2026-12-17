@@ -163,7 +163,7 @@ def write_env(updates: dict[str, str], path: Path | None = None) -> None:
             done.add(m.group(1))
     extra = [f"{k}={_quote(v)}" for k, v in updates.items() if k not in done]
     if extra:
-        lines += ["", "# Added by the setup page"] + extra
+        lines += ["", "# Added by Chronos Settings"] + extra
     tmp = path.with_suffix(".tmp")
     tmp.write_text("\n".join(lines).rstrip("\n") + "\n", encoding="utf-8")
     os.chmod(tmp, 0o600)
@@ -195,6 +195,128 @@ def set_disabled_agents(disabled: list[str]) -> Path:
     load_profile.cache_clear()
     return path
 
+
+
+# --- the profile (config/profile.toml): who Chronos works for ----------------------------------
+
+# The jobs agent keeps its merged profile (this file + live GitHub + live LinkedIn) for a few
+# hours. Deleting it after an edit makes the next CV merge everything again straight away.
+JOBS_PROFILE_CACHE = ROOT / "agents" / "job_seeking" / "state" / "base_profile_cache.json"
+EDITABLE_PROFILE = ("owner", "links", "career", "chat")  # the page edits these; the rest is kept
+PROFILE_REQUIRED = {"experience": ("role", "company"), "projects": ("name",), "education": ("degree", "institution")}
+PROFILE_HEADER = (
+    "# Chronos profile: who Chronos works for. Edited with Chronos Settings\n"
+    "# (uv run python -m core.settings); you can also edit it by hand. The previous\n"
+    "# version is kept next to it as profile.toml.bak.\n"
+)
+
+
+def profile_state() -> dict:
+    """The profile for the page. Not secret (it's the user's own details, shown only locally)."""
+    from core.profile import load_profile
+
+    profile = load_profile()
+    return {**profile.model_dump(include=set(EDITABLE_PROFILE)), "is_example": profile.is_example}
+
+
+def _toml_key(key: str) -> str:
+    return key if re.fullmatch(r"[A-Za-z0-9_-]+", key) else json.dumps(key, ensure_ascii=False)
+
+
+def _toml_value(value) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return repr(value)
+    if isinstance(value, str):
+        return json.dumps(value, ensure_ascii=False)  # JSON string escapes are valid TOML
+    if isinstance(value, list):
+        return "[" + ", ".join(_toml_value(v) for v in value) + "]"
+    raise TypeError(f"can't write {type(value).__name__} to TOML")
+
+
+def _is_table_list(value) -> bool:
+    return isinstance(value, list) and bool(value) and all(isinstance(i, dict) for i in value)
+
+
+def _toml_table(name: str, table: dict, out: list[str]) -> None:
+    """Write one table: plain values first, then sub-tables and arrays of tables."""
+    plain = {k: v for k, v in table.items() if not isinstance(v, dict) and not _is_table_list(v)}
+    nested = {k: v for k, v in table.items() if k not in plain}
+    if plain or not nested:
+        out.append(f"\n[{name}]")
+        out += [f"{_toml_key(k)} = {_toml_value(v)}" for k, v in plain.items()]
+    for k, v in nested.items():
+        child = f"{name}.{_toml_key(k)}"
+        if isinstance(v, dict):
+            _toml_table(child, v, out)
+        else:
+            for item in v:
+                out.append(f"\n[[{child}]]")
+                out += [f"{_toml_key(ik)} = {_toml_value(iv)}" for ik, iv in item.items()]
+
+
+def to_toml(data: dict) -> str:
+    out: list[str] = [PROFILE_HEADER.rstrip("\n")]
+    order = [k for k in ("owner", "links", "career", "chat", "sources", "agents") if k in data]
+    for key in order + [k for k in data if k not in order]:
+        _toml_table(_toml_key(key), data[key], out)
+    return "\n".join(out) + "\n"
+
+
+def save_profile(edited: dict) -> dict:
+    """Validate the page's sections, keep every other section as it is, back up, write.
+
+    Raises ValueError with a readable message if the data doesn't fit the profile."""
+    import tomllib
+
+    from pydantic import ValidationError
+
+    from core.profile import EXAMPLE_PATH, Profile, load_profile, profile_path
+
+    path = profile_path()
+    source = path if path.exists() else EXAMPLE_PATH
+    data = tomllib.loads(source.read_text(encoding="utf-8"))
+    for section in EDITABLE_PROFILE:
+        if section in edited:
+            data[section] = edited[section]
+    try:
+        clean = Profile(**data).model_dump(include=set(EDITABLE_PROFILE))
+    except ValidationError as e:
+        first = e.errors()[0]
+        where = " > ".join(str(p) for p in first["loc"])
+        raise ValueError(f"{where}: {first['msg']}") from None
+    if not clean["owner"]["name"].strip():
+        raise ValueError("owner > name: your name is needed for CVs and cover letters")
+    for section, fields in PROFILE_REQUIRED.items():  # present isn't enough: a CV can't print "Engineer at "
+        for i, item in enumerate(clean["career"][section]):
+            for field_name in fields:
+                if not str(item.get(field_name, "")).strip():
+                    raise ValueError(f"career > {section} > {i} > {field_name}: Field required")
+    data.update(clean)  # normalised (types checked, defaults filled); other sections untouched
+
+    text = to_toml(data)
+    Profile(**tomllib.loads(text))  # what we write must read back as a valid profile
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        backup = path.with_name(path.name + ".bak")
+        shutil.copyfile(path, backup)
+        os.chmod(backup, 0o600)
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+    load_profile.cache_clear()
+    return {"ok": True, "cv_profile_refreshed": refresh_cv_profile()}
+
+
+def refresh_cv_profile() -> bool:
+    """Make the next CV merge the profile with live GitHub and LinkedIn again, now."""
+    try:
+        JOBS_PROFILE_CACHE.unlink()
+        return True
+    except FileNotFoundError:
+        return False
 
 # --- tests for keys ---------------------------------------------------------------------------------
 
@@ -344,6 +466,8 @@ def make_handler(token: str, done: threading.Event):
                 return self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
             if route == "/api/state":
                 return self._send(200, json.dumps(state()).encode())
+            if route == "/api/profile":
+                return self._send(200, json.dumps(profile_state()).encode())
             if route.startswith("/brand/") and route[len("/brand/"):] in BRAND:
                 return self._send(200, BRAND[route[len("/brand/"):]].read_bytes(), "image/png")
             return self._send(404, b'{"error": "not found"}')
@@ -352,7 +476,7 @@ def make_handler(token: str, done: threading.Event):
             if not self._authorized():
                 return self._send(403, b'{"error": "forbidden"}')
             route = urlparse(self.path).path[len(token) + 1:]
-            length = min(int(self.headers.get("Content-Length") or 0), 64_000)
+            length = min(int(self.headers.get("Content-Length") or 0), 256_000)
             try:
                 payload = json.loads(self.rfile.read(length) or b"{}")
             except ValueError:
@@ -362,6 +486,13 @@ def make_handler(token: str, done: threading.Event):
             if route == "/api/test":
                 ok, message = run_test(str(payload.get("name", "")), str(payload.get("value", "")), {**read_env(), **(payload.get("env") or {})})
                 return self._send(200, json.dumps({"ok": ok, "message": message}).encode())
+            if route == "/api/profile":
+                try:
+                    return self._send(200, json.dumps(save_profile(payload)).encode())
+                except ValueError as e:
+                    return self._send(400, json.dumps({"ok": False, "error": str(e)}).encode())
+            if route == "/api/refresh-cv":
+                return self._send(200, json.dumps({"ok": True, "refreshed": refresh_cv_profile()}).encode())
             if route == "/api/finish":
                 result = save(payload) if payload else save({})
                 if not result["missing_required"]:  # keep the page working until the bot can start
@@ -385,9 +516,9 @@ def serve(open_browser: bool = True, port: int = 0) -> tuple[ThreadingHTTPServer
 
 def run(wait: bool = True, open_browser: bool = True) -> None:
     server, url, done = serve(open_browser=open_browser)
-    opening = "Chronos setup is open in your browser. If it didn't open, go to:" if open_browser else "Open the Chronos setup page:"
+    opening = "Chronos Settings is open in your browser. If it didn't open, go to:" if open_browser else "Open Chronos Settings:"
     print(opening + "\n\n    " + url + "\n")
-    print("This link works only on this computer. Press Finish on the page (or Ctrl+C here) when you're done.")
+    print("This link works only on this computer. Close it from the page's last step (or press Ctrl+C here) when you're done.")
     if wait:
         try:
             done.wait()
