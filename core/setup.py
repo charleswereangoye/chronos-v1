@@ -318,6 +318,52 @@ def refresh_cv_profile() -> bool:
     except FileNotFoundError:
         return False
 
+
+# --- login sessions and chat memory (the Data page) -------------------------------------------
+
+SESSIONS = {  # login-cookie files the page can upload; contents never go back to the page
+    "x_cookies": {"label": "X (Twitter) login", "site": "x.com", "agent": "social"},
+    "linkedin_cookies": {"label": "LinkedIn login", "site": "linkedin.com", "agent": "jobs"},
+}
+
+
+def data_state() -> dict:
+    """What the Data page shows: whether each session file exists (and when it was saved), and
+    how many chat messages are remembered. Never any cookie or message contents."""
+    from datetime import UTC, datetime
+
+    from core import chat_memory, secrets
+
+    sessions = {}
+    for name, info in SESSIONS.items():
+        path = secrets.path(name)
+        saved = path.exists()
+        sessions[name] = {**info, "saved": saved,
+                          "updated": datetime.fromtimestamp(path.stat().st_mtime, UTC).strftime("%d %b %Y") if saved else ""}
+    return {"sessions": sessions, "chat_messages": chat_memory.count()}
+
+
+def save_session(name: str, content: str) -> dict:
+    """Check an uploaded cookie export is a usable list of cookies, then save it privately."""
+    from core import secrets
+
+    if name not in SESSIONS:
+        raise ValueError("unknown login")
+    try:
+        data = json.loads(content)
+    except ValueError:
+        raise ValueError("That file isn't JSON. Export the cookies as JSON and try again.") from None
+    cookies = data.get("cookies") if isinstance(data, dict) else data
+    if not isinstance(cookies, list) or not cookies:
+        raise ValueError("No cookies found. The file should be a list of cookies (or {\"cookies\": [...]}).")
+    if not all(isinstance(c, dict) and isinstance(c.get("name"), str) and isinstance(c.get("value"), str) for c in cookies):
+        raise ValueError("Each cookie needs a name and a value. Export them as JSON from your browser.")
+    site = SESSIONS[name]["site"]
+    if not any(site in str(c.get("domain", site)) for c in cookies):
+        raise ValueError(f"These cookies aren't for {site}. Export them while you're on {site}.")
+    secrets.write(name, content.encode("utf-8"))
+    return {"ok": True, "cookies": len(cookies)}
+
 # --- tests for keys ---------------------------------------------------------------------------------
 
 def _test_telegram(value: str, env: dict[str, str]) -> str:
@@ -468,6 +514,8 @@ def make_handler(token: str, done: threading.Event):
                 return self._send(200, json.dumps(state()).encode())
             if route == "/api/profile":
                 return self._send(200, json.dumps(profile_state()).encode())
+            if route == "/api/data":
+                return self._send(200, json.dumps(data_state()).encode())
             if route.startswith("/brand/") and route[len("/brand/"):] in BRAND:
                 return self._send(200, BRAND[route[len("/brand/"):]].read_bytes(), "image/png")
             return self._send(404, b'{"error": "not found"}')
@@ -491,6 +539,20 @@ def make_handler(token: str, done: threading.Event):
                     return self._send(200, json.dumps(save_profile(payload)).encode())
                 except ValueError as e:
                     return self._send(400, json.dumps({"ok": False, "error": str(e)}).encode())
+            if route == "/api/session":
+                try:
+                    return self._send(200, json.dumps(save_session(str(payload.get("name")), str(payload.get("content", "")))).encode())
+                except ValueError as e:
+                    return self._send(400, json.dumps({"ok": False, "error": str(e)}).encode())
+            if route == "/api/session-remove":
+                from core import secrets
+
+                name = str(payload.get("name"))
+                return self._send(200, json.dumps({"ok": name in SESSIONS and secrets.remove(name)}).encode())
+            if route == "/api/chat-clear":
+                from core import chat_memory
+
+                return self._send(200, json.dumps({"ok": True, "removed": chat_memory.clear()}).encode())
             if route == "/api/refresh-cv":
                 return self._send(200, json.dumps({"ok": True, "refreshed": refresh_cv_profile()}).encode())
             if route == "/api/finish":

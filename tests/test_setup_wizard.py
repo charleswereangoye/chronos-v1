@@ -26,6 +26,9 @@ def files(tmp_path, monkeypatch):
     profile = tmp_path / "profile.toml"
     monkeypatch.setattr(setup, "ENV_PATH", env)
     monkeypatch.setattr(setup, "JOBS_PROFILE_CACHE", tmp_path / "base_profile_cache.json")
+    from core import secrets
+
+    monkeypatch.setattr(secrets, "SECRETS_DIR", tmp_path / "secrets")  # never the real login files
     monkeypatch.setenv("CHRONOS_PROFILE", str(profile))
     from core.profile import load_profile, profile_path
 
@@ -411,3 +414,53 @@ def test_sidebar_ticks_stay_put_while_you_move_around(files):
     assert all(s == seen[0] for s in seen), seen  # identical on every page
     assert "Telegram bot" in seen[0] and "AI provider" in seen[0] and "Agents" in seen[0]
     assert "Your profile" not in seen[0]  # still the example profile: not set up yet
+
+
+
+# --- the Data page: login sessions and chat memory -------------------------------------------------
+
+X_EXPORT = json.dumps([{"name": "auth_token", "value": "secret-cookie-value", "domain": ".x.com"}])
+
+
+def test_uploaded_cookies_are_saved_privately_and_never_shown(files):
+    from core import secrets
+
+    assert setup.data_state()["sessions"]["x_cookies"]["saved"] is False
+    assert setup.save_session("x_cookies", X_EXPORT) == {"ok": True, "cookies": 1}
+    path = secrets.path("x_cookies")
+    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600 and "auth_token" in path.read_text()
+    state = setup.data_state()
+    assert state["sessions"]["x_cookies"]["saved"] and state["sessions"]["x_cookies"]["updated"]
+    assert "secret-cookie-value" not in json.dumps(state)
+
+
+@pytest.mark.parametrize("content, message", [
+    ("not json", "isn't JSON"),
+    ("[]", "No cookies"),
+    ('{"cookies": [{"name": "a"}]}', "name and a value"),
+    (json.dumps([{"name": "a", "value": "b", "domain": ".example.com"}]), "aren't for x.com"),
+])
+def test_bad_cookie_files_are_refused(files, content, message):
+    from core import secrets
+
+    with pytest.raises(ValueError, match=message):
+        setup.save_session("x_cookies", content)
+    assert not secrets.path("x_cookies").exists()
+
+
+def test_data_api_upload_remove_and_clear_chat(files):
+    from core import chat_memory, secrets
+
+    chat_memory.add("1", "user", "hello", keep=10)
+    server, url, _ = setup.serve(open_browser=False)
+    try:
+        cookies = json.dumps({"cookies": [{"name": "li_at", "value": "v", "domain": ".linkedin.com"}]})
+        assert _post(url + "api/session", {"name": "linkedin_cookies", "content": cookies})["cookies"] == 1
+        state = json.loads(_get(url + "api/data")[1])
+        assert state["sessions"]["linkedin_cookies"]["saved"] and state["chat_messages"] == 1
+        assert _post(url + "api/session-remove", {"name": "linkedin_cookies"})["ok"]
+        assert not secrets.path("linkedin_cookies").exists()
+        assert _post(url + "api/session-remove", {"name": "../../.env"})["ok"] is False  # only the known files
+        assert _post(url + "api/chat-clear", {})["removed"] == 1 and chat_memory.count() == 0
+    finally:
+        server.shutdown()

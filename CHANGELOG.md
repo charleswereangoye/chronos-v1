@@ -26,6 +26,7 @@ code, agents as plug-ins, one gateway for every AI call, and code (not the AI) b
 
 ### Setup page
 
+- **Data page in Settings:** upload or remove the X and LinkedIn login cookies (checked, then saved to `data/secrets`; their contents are never shown), and clear the chat assistant's memory.
 - **Licence check in CI:** a new `Dependency licences` job installs every runtime extra and fails if any package's licence would clash with AGPL-3.0 plus a commercial licence (GPL, AGPL, non-commercial). Run it locally with `uv run python -m core.licences`.
 - **Chat memory in the database:** the assistant's recent conversation moves from `chat_memory.json` into `data/chronos.db` (table `chat_messages`, migration 7). The old file is imported once, then deleted; an unreadable one is left alone.
 - **Login sessions in `data/secrets/`:** the X and LinkedIn cookie files move out of the agent folders into `data/secrets/` (folder 700, files 600). Old files move there by themselves when the bot or Settings starts; loose permissions are tightened.
