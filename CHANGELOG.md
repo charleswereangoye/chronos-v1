@@ -26,6 +26,8 @@ code, agents as plug-ins, one gateway for every AI call, and code (not the AI) b
 
 ### Setup page
 
+- **Security fix: pillow 13.** pillow 11.3.0 had 96 published advisories (5 critical). moviepy 2.2.1, the latest, caps pillow below 12, so uv overrides the cap; reels and `/clip` were rendered and checked on pillow 13. The `/clip` matcher uses `get_flattened_data()`, since `getdata()` goes in pillow 14.
+- **Security audit and type check in CI:** pip-audit over the exact locked versions, and pyright (basic) over all code, now at 0 errors. Fixing them turned up two real bugs: regenerating a draft of an unknown type crashed, and "is my entry good?" could crash when the code's plan had no stop. The Telegram handlers now fetch their message, button and user through small checked helpers.
 - **Data page in Settings:** upload or remove the X and LinkedIn login cookies (checked, then saved to `data/secrets`; their contents are never shown), and clear the chat assistant's memory.
 - **Licence check in CI:** a new `Dependency licences` job installs every runtime extra and fails if any package's licence would clash with AGPL-3.0 plus a commercial licence (GPL, AGPL, non-commercial). Run it locally with `uv run python -m core.licences`.
 - **Chat memory in the database:** the assistant's recent conversation moves from `chat_memory.json` into `data/chronos.db` (table `chat_messages`, migration 7). The old file is imported once, then deleted; an unreadable one is left alone.

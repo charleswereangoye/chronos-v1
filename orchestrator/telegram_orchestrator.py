@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import Callable
 import os
 import sys
 import math
@@ -6,7 +7,7 @@ import logging
 import uuid
 import httpx
 import re
-from telegram import Update, ReplyKeyboardMarkup, ReplyKeyboardRemove, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram import CallbackQuery, Message, Update, User, ReplyKeyboardMarkup, ReplyKeyboardRemove, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
     ApplicationBuilder,
     MessageHandler,
@@ -186,6 +187,43 @@ CHAT_MENU = 31
 MARKETS_ENTRY_CHECK = 32
 
 # Keyboards
+
+# --- typed access to what a handler was registered for -----------------------------------------
+# python-telegram-bot types these as optional, because an Update can be many kinds of thing.
+# Each handler here is only registered for message updates in a private chat, so a missing one
+# is a bug: these helpers say so clearly instead of failing with "None has no attribute".
+
+
+def message_of(update: Update) -> Message:
+    if update.message is None:
+        raise RuntimeError("this handler expects a message update")
+    return update.message
+
+
+def text_of(update: Update) -> str:
+    """The message's text, or "" for a message without text (a photo, a voice note)."""
+    return message_of(update).text or ""
+
+
+def query_of(update: Update) -> CallbackQuery:
+    if update.callback_query is None:
+        raise RuntimeError("this handler expects a button press")
+    return update.callback_query
+
+
+def user_of(update: Update) -> User:
+    if update.effective_user is None:
+        raise RuntimeError("this update has no sender")
+    return update.effective_user
+
+
+def store(context: ContextTypes.DEFAULT_TYPE) -> dict:
+    """This chat's conversation state (python-telegram-bot's user_data)."""
+    if context.user_data is None:
+        raise RuntimeError("no user_data: this handler expects a private chat with a user")
+    return context.user_data
+
+
 def for_agent(agent_name: str, handler):
     """A command that belongs to an agent: if the agent is switched off in the profile,
     say so instead of running it (its menu entry is already gone)."""
@@ -196,7 +234,7 @@ def for_agent(agent_name: str, handler):
         if agent_name not in {m.name for m in registry.enabled_agents()}:
             manifest = next((m for m in registry.all_agents() if m.name == agent_name), None)
             label = manifest.label if manifest else agent_name
-            await update.message.reply_text(
+            await message_of(update).reply_text(
                 f"{label} is switched off. Turn it on in the setup page (python -m core.setup) "
                 f"or remove it from [agents] disabled in config/profile.toml."
             )
@@ -261,7 +299,7 @@ async def check_entry_command(update: Update, context: ContextTypes.DEFAULT_TYPE
 
 
 async def receive_entry_check(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    text = update.message.text.strip()
+    text = text_of(update).strip()
     reply_markup = ReplyKeyboardMarkup(markets_menu_keyboard, resize_keyboard=True)
     if text.startswith("0") or "back" in text.lower() or "cancel" in text.lower():
         await safe_reply(update.message, "Returned to the Markets menu.", reply_markup=reply_markup)
@@ -343,17 +381,17 @@ review_keyboard = [
 
 async def clip_command_start(update, context):
     if context.args:
-        context.user_data["clip_url"] = context.args[0]
+        store(context)["clip_url"] = context.args[0]
         return await ask_clip_type(update, context)
     else:
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             "🔗 Please send the URL of the video you want to download or clip:"
         )
         return CLIP_URL
 
 
 async def receive_clip_url(update, context):
-    context.user_data["clip_url"] = update.message.text.strip()
+    store(context)["clip_url"] = text_of(update).strip()
     return await ask_clip_type(update, context)
 
 
@@ -368,7 +406,7 @@ async def ask_clip_type(update, context):
         resize_keyboard=True,
         one_time_keyboard=True,
     )
-    await update.message.reply_text(
+    await message_of(update).reply_text(
         "Do you want to download the whole video, clip a specific scene, or find the original source?",
         reply_markup=reply_markup,
     )
@@ -376,11 +414,11 @@ async def ask_clip_type(update, context):
 
 
 async def handle_clip_type(update, context):
-    text = update.message.text.strip()
+    text = text_of(update).strip()
     if text.startswith("1"):
         return await execute_clip_download(update, context, is_clip=False)
     elif text.startswith("2"):
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             "⏱️ What is the START time? (Format: HH:MM:SS or MM:SS)",
             reply_markup=ReplyKeyboardRemove(),
         )
@@ -388,7 +426,7 @@ async def handle_clip_type(update, context):
     elif text.startswith("3"):
         return await execute_original_source_search(update, context)
     else:
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             "🚫 Canceled clip download.",
             reply_markup=ReplyKeyboardMarkup(main_menu_keyboard(), resize_keyboard=True),
         )
@@ -396,15 +434,15 @@ async def handle_clip_type(update, context):
 
 
 async def receive_clip_start(update, context):
-    context.user_data["clip_start"] = update.message.text.strip()
-    await update.message.reply_text(
+    store(context)["clip_start"] = text_of(update).strip()
+    await message_of(update).reply_text(
         "⏱️ What is the END time? (Format: HH:MM:SS or MM:SS)"
     )
     return CLIP_END
 
 
 async def receive_clip_end(update, context):
-    context.user_data["clip_end"] = update.message.text.strip()
+    store(context)["clip_end"] = text_of(update).strip()
     return await execute_clip_download(update, context, is_clip=True)
 
 
@@ -438,17 +476,17 @@ async def download_video_robust(url, output_path):
 
 
 async def execute_clip_download(update, context, is_clip):
-    url = context.user_data.get("clip_url")
-    start_time = context.user_data.get("clip_start") if is_clip else None
-    end_time = context.user_data.get("clip_end") if is_clip else None
+    url = store(context).get("clip_url")
+    start_time = store(context).get("clip_start") if is_clip else None
+    end_time = store(context).get("clip_end") if is_clip else None
 
     if is_clip:
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             f"⏳ Clipping from {start_time} to {end_time}... Please wait.",
             reply_markup=ReplyKeyboardMarkup(main_menu_keyboard(), resize_keyboard=True),
         )
     else:
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             "⏳ Downloading full video... Please wait.",
             reply_markup=ReplyKeyboardMarkup(main_menu_keyboard(), resize_keyboard=True),
         )
@@ -487,7 +525,7 @@ async def execute_clip_download(update, context, is_clip):
         success, stderr, is_fallback = await download_video_robust(url, output_path)
 
     if success:
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             "✅ Successfully clipped/downloaded video!"
         )
         try:
@@ -503,7 +541,7 @@ async def execute_clip_download(update, context, is_clip):
             logger.error(f"Failed to send video: {e}")
     else:
         logger.error(f"Download error: {stderr}")
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             "❌ Failed to clip/download video. Ensure the URL/timestamps are valid."
         )
 
@@ -522,15 +560,15 @@ async def execute_original_source_search(update, context):
         for attempt in range(3):
             try:
                 if reply_markup:
-                    await update.message.reply_text(msg, reply_markup=reply_markup)
+                    await message_of(update).reply_text(msg, reply_markup=reply_markup)
                 else:
-                    await update.message.reply_text(msg)
+                    await message_of(update).reply_text(msg)
                 return
             except Exception as e:
                 logger.warning(f"Telegram reply failed (attempt {attempt+1}): {e}")
                 await asyncio.sleep(1)
                 
-    url = context.user_data.get("clip_url")
+    url = store(context).get("clip_url")
     await safe_reply(
         "⏳ Downloading video to analyze original source... Please wait.",
         reply_markup=ReplyKeyboardMarkup(main_menu_keyboard(), resize_keyboard=True),
@@ -643,7 +681,7 @@ async def execute_original_source_search(update, context):
     except Exception as e:
         logger.error(f"AI Search command failed: {type(e).__name__}: {e}")
         try:
-            await update.message.reply_text("❌ Failed to run AI source search.")
+            await message_of(update).reply_text("❌ Failed to run AI source search.")
         except Exception:
             pass
     finally:
@@ -812,7 +850,7 @@ async def run_markets_analysis(update: Update, context: ContextTypes.DEFAULT_TYP
 
     await safe_reply(update.message, msg)
     result = await markets_core.scan(pair)
-    if result.ok:
+    if result.ok and result.setup is not None:
         await send_scan(update.message, result.setup, _remember_setup(result.setup))
     else:
         await safe_reply(update.message, f"❌ Failed to analyze {pair}: {result.error}")
@@ -828,7 +866,7 @@ async def run_markets_analysis(update: Update, context: ContextTypes.DEFAULT_TYP
 
 async def markets_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Handles selections within the Markets Agent menu."""
-    text = update.message.text.strip()
+    text = text_of(update).strip()
 
     if text.startswith("0") or "back" in text.lower():
         reply_markup = ReplyKeyboardMarkup(
@@ -906,7 +944,7 @@ async def markets_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYP
 
 async def receive_markets_symbol(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Receives custom or selected pair symbol from user and runs analysis."""
-    text = update.message.text.strip()
+    text = text_of(update).strip()
     if text.startswith("0") or "back" in text.lower() or "cancel" in text.lower():
         reply_markup = ReplyKeyboardMarkup(markets_menu_keyboard, resize_keyboard=True)
         await safe_reply(update.message, "Returned to the Markets menu.", reply_markup=reply_markup)
@@ -920,7 +958,7 @@ async def check_market_command(update: Update, context: ContextTypes.DEFAULT_TYP
     pair = markets_core.normalize_pair(context.args[0] if context.args else None)
     await safe_reply(update.message, f"⏳ Running quantitative market check for *{pair}*...")
     result = await markets_core.scan(pair)
-    if not result.ok:
+    if not result.ok or result.setup is None:
         await safe_reply(update.message, f"❌ Failed to analyze market for {pair}: {result.error}")
         return
 
@@ -932,7 +970,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     reply_markup = ReplyKeyboardMarkup(
         main_menu_keyboard(), resize_keyboard=True, one_time_keyboard=False
     )
-    await update.message.reply_text(
+    await message_of(update).reply_text(
         "=== Welcome to Chronos Master Orchestrator ===\nWhich agent do you want to use?",
         reply_markup=reply_markup,
     )
@@ -941,13 +979,13 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def _enter_social(update: Update, context: ContextTypes.DEFAULT_TYPE):
     reply_markup = ReplyKeyboardMarkup(social_menu_keyboard, resize_keyboard=True, one_time_keyboard=False)
-    await update.message.reply_text("--- Social Agent Menu ---\nWhat do you want to do for today?", reply_markup=reply_markup)
+    await message_of(update).reply_text("--- Social Agent Menu ---\nWhat do you want to do for today?", reply_markup=reply_markup)
     return SOCIAL_MENU
 
 
 async def _enter_jobs(update: Update, context: ContextTypes.DEFAULT_TYPE):
     reply_markup = ReplyKeyboardMarkup(job_seeking_menu_keyboard, resize_keyboard=True, one_time_keyboard=False)
-    await update.message.reply_text("--- Job Seeking Agent Menu ---\nWhat do you want to do?", reply_markup=reply_markup)
+    await message_of(update).reply_text("--- Job Seeking Agent Menu ---\nWhat do you want to do?", reply_markup=reply_markup)
     return JOB_SEEKING_MENU
 
 
@@ -958,7 +996,7 @@ async def _enter_markets(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def _enter_chat(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text(
+    await message_of(update).reply_text(
         "🤖 <b>Welcome to the General AI Chatbot!</b>\n\n"
         "• You can type normal messages.\n"
         "• You can send Voice Notes and I will transcribe/listen to them.\n"
@@ -997,10 +1035,10 @@ AGENT_ENTRIES = {
 
 
 async def main_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    text = update.message.text or ""
+    text = text_of(update) or ""
 
     if text.strip().startswith("0"):
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             "Exiting Chronos Master Orchestrator. Goodbye!",
             reply_markup=ReplyKeyboardRemove(),
         )
@@ -1008,12 +1046,12 @@ async def main_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     agent = agent_for_choice(text)
     if agent is None:
-        await update.message.reply_text("Invalid choice. Please choose from the keyboard.")
+        await message_of(update).reply_text("Invalid choice. Please choose from the keyboard.")
         return MAIN_MENU
 
     entry = AGENT_ENTRIES.get(agent.name)
     if agent.status != "ready" or entry is None:
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             f"{agent.label} is still in production.\n{agent.description}\nChoose another agent or exit."
         )
         return MAIN_MENU
@@ -1021,7 +1059,7 @@ async def main_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     check = registry.check(agent)
     if check.missing_modules:
         extras = " ".join(f"--extra {g}" for g in agent.install_groups)
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             f"{agent.label} isn't installed (missing: {', '.join(check.missing_modules)}).\n"
             f"Install it with: uv sync {extras}"
         )
@@ -1031,36 +1069,38 @@ async def main_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def chat_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    text = update.message.text
+    text = text_of(update)
     if text and text.startswith("0"):
         reply_markup = ReplyKeyboardMarkup(main_menu_keyboard(), resize_keyboard=True)
         await safe_reply(update.message, "Returned to Main Menu.", reply_markup=reply_markup)
         return MAIN_MENU
 
     if text and text.lower() == "/clear":
-        agents.chat().clear_memory(str(update.effective_user.id))
+        agents.chat().clear_memory(str(user_of(update).id))
         await safe_reply(update.message, "🧹 Chat memory cleared!")
         return CHAT_MENU
 
-    await update.message.chat.send_action(action="typing")
+    await message_of(update).chat.send_action(action="typing")
     media_path = None
 
-    if update.message.voice or update.message.audio:
-        file_obj = await (update.message.voice or update.message.audio).get_file()
+    if message_of(update).voice or message_of(update).audio:
+        sound = message_of(update).voice or message_of(update).audio
+        assert sound is not None  # the branch above checked one of them is there
+        file_obj = await sound.get_file()
         media_path = os.path.join(os.getcwd(), f"temp_voice_{uuid.uuid4().hex[:8]}.ogg")
         await file_obj.download_to_drive(media_path)
-    elif update.message.photo:
-        file_obj = await update.message.photo[-1].get_file()
+    elif message_of(update).photo:
+        file_obj = await message_of(update).photo[-1].get_file()
         media_path = os.path.join(os.getcwd(), f"temp_photo_{uuid.uuid4().hex[:8]}.jpg")
         await file_obj.download_to_drive(media_path)
-        text = update.message.caption
+        text = message_of(update).caption
 
     if not text and not media_path:
         return CHAT_MENU
 
     try:
         reply_text = await agents.chat().chat(
-            user_id=update.effective_user.id,
+            user_id=user_of(update).id,
             message=text,
             media_path=media_path
         )
@@ -1076,26 +1116,26 @@ async def chat_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def social_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    text = update.message.text
+    text = text_of(update)
 
     if text.startswith("0"):
         reply_markup = ReplyKeyboardMarkup(
             main_menu_keyboard(), resize_keyboard=True, one_time_keyboard=False
         )
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             "=== Welcome to Chronos Master Orchestrator ===\nWhich agent do you want to use?",
             reply_markup=reply_markup,
         )
         return MAIN_MENU
 
     elif text.startswith("1"):
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             "⏳ Generating News draft. This might take a minute...",
             reply_markup=ReplyKeyboardRemove(),
         )
         try:
             draft = await agents.social().generate_news_draft()
-            context.user_data["draft"] = social_core.save(draft, replaces=context.user_data.get("draft"))
+            store(context)["draft"] = social_core.save(draft, replaces=store(context).get("draft"))
             msg = f"📝 *NEWS DRAFT GENERATED*\n\n*News Text:*\n{draft['news_text']}\n\n*X Post:*\n{draft['x_post_text']}\n\n*Meta Caption:*\n{draft['caption']}"
             reply_markup = ReplyKeyboardMarkup(
                 review_keyboard, resize_keyboard=True, one_time_keyboard=False
@@ -1105,15 +1145,15 @@ async def social_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
             )
             return REVIEW_POST
         except Exception as e:
-            await update.message.reply_text(f"❌ Error: {e}")
+            await message_of(update).reply_text(f"❌ Error: {e}")
 
     elif text.startswith("2"):
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             "⏳ Generating Serious Advice draft...", reply_markup=ReplyKeyboardRemove()
         )
         try:
             draft = await agents.social().generate_serious_draft()
-            context.user_data["draft"] = social_core.save(draft, replaces=context.user_data.get("draft"))
+            store(context)["draft"] = social_core.save(draft, replaces=store(context).get("draft"))
             msg = f"📝 *SERIOUS DRAFT GENERATED*\n\n*Image Quote:*\n{draft['quote']}\n\n*X Post:*\n{draft['x_post_text']}\n\n*Meta Caption:*\n{draft['caption']}"
             reply_markup = ReplyKeyboardMarkup(
                 review_keyboard, resize_keyboard=True, one_time_keyboard=False
@@ -1123,15 +1163,17 @@ async def social_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
             )
             return REVIEW_POST
         except Exception as e:
-            await update.message.reply_text(f"❌ Error: {e}")
+            await message_of(update).reply_text(f"❌ Error: {e}")
 
     elif text.startswith("3"):
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             "⏳ Generating Persona Quote draft...", reply_markup=ReplyKeyboardRemove()
         )
         try:
             draft = await agents.social().generate_persona_draft()
-            context.user_data["draft"] = social_core.save(draft, replaces=context.user_data.get("draft"))
+            if draft is None:
+                raise RuntimeError("no draft was generated")
+            store(context)["draft"] = social_core.save(draft, replaces=store(context).get("draft"))
             msg = f"📝 *PERSONA DRAFT GENERATED*\n\n*Image Quote:*\n{draft['quote']}\n\n*X Post:*\n{draft['x_post_text']}\n\n*Meta Caption:*\n{draft['caption']}"
             msg += _critic_note(draft)
             reply_markup = ReplyKeyboardMarkup(
@@ -1142,16 +1184,16 @@ async def social_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
             )
             return REVIEW_POST
         except Exception as e:
-            await update.message.reply_text(f"❌ Error: {e}")
+            await message_of(update).reply_text(f"❌ Error: {e}")
 
     elif text.startswith("4"):
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             "⏳ Checking for breaking news...", reply_markup=ReplyKeyboardRemove()
         )
         try:
             draft = await agents.social().generate_persona_draft(check_events=True)
             if draft:
-                context.user_data["draft"] = social_core.save(draft, replaces=context.user_data.get("draft"))
+                store(context)["draft"] = social_core.save(draft, replaces=store(context).get("draft"))
                 msg = f"🚨 *BREAKING NEWS DRAFT GENERATED!*\n\n*Image Quote:*\n{draft['quote']}\n\n*X Post:*\n{draft['x_post_text']}\n\n*Meta Caption:*\n{draft['caption']}"
                 msg += _critic_note(draft)
                 reply_markup = ReplyKeyboardMarkup(
@@ -1162,12 +1204,12 @@ async def social_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
                 )
                 return REVIEW_POST
             else:
-                await update.message.reply_text("ℹ️ No breaking news found.")
+                await message_of(update).reply_text("ℹ️ No breaking news found.")
         except Exception as e:
-            await update.message.reply_text(f"❌ Error: {e}")
+            await message_of(update).reply_text(f"❌ Error: {e}")
 
     elif text.startswith("5"):
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             "⚠️ 'Run all pipelines' is currently disabled in manual review mode. Please run pipelines individually.",
             reply_markup=ReplyKeyboardRemove(),
         )
@@ -1176,18 +1218,18 @@ async def social_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
         reply_markup = ReplyKeyboardMarkup(
             manual_type_keyboard, resize_keyboard=True, one_time_keyboard=True
         )
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             "--- Manual Custom Post ---\nChoose post type:", reply_markup=reply_markup
         )
         return MANUAL_TYPE
 
     elif text.startswith("7"):
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             "⏳ Generating Video Reel Meme draft...", reply_markup=ReplyKeyboardRemove()
         )
         try:
             draft = await agents.social().generate_video_draft()
-            context.user_data["draft"] = social_core.save(draft, replaces=context.user_data.get("draft"))
+            store(context)["draft"] = social_core.save(draft, replaces=store(context).get("draft"))
             msg = f"📝 *VIDEO DRAFT GENERATED*\n\n*Overlay Text:*\n{draft['overlay_text']}\n\n*Caption:*\n{draft['caption']}\n\n*Hashtags:*\n{draft['hashtags']}"
             reply_markup = ReplyKeyboardMarkup(
                 review_keyboard, resize_keyboard=True, one_time_keyboard=False
@@ -1209,15 +1251,15 @@ async def social_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
                 )
             return REVIEW_POST
         except Exception as e:
-            await update.message.reply_text(f"❌ Error: {e}")
+            await message_of(update).reply_text(f"❌ Error: {e}")
 
     elif text.startswith("8"):
         failed = social_core.failed_upload()
         if not failed:
-            await update.message.reply_text("ℹ️ There are no failed uploads to retry!")
+            await message_of(update).reply_text("ℹ️ There are no failed uploads to retry!")
             return SOCIAL_MENU
 
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             "⏳ Retrying failed network uploads...", reply_markup=ReplyKeyboardRemove()
         )
 
@@ -1239,26 +1281,26 @@ async def social_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
             # Only the Meta destinations that failed: never post to Facebook twice
             meta_targets = tuple(n for n in ("facebook", "instagram") if not networks[n])
             if meta_targets:
-                send = publisher.post_reel_to_meta if is_video else publisher.post_to_meta
+                send: Callable[..., dict] = publisher.post_reel_to_meta if is_video else publisher.post_to_meta
                 networks.update(await asyncio.to_thread(send, caption, media_path, targets=meta_targets))
 
             networks = {k: bool(v) for k, v in networks.items()}
-            await update.message.reply_text(
+            await message_of(update).reply_text(
                 f"✅ *Retry Complete!*\n\n{_network_lines(networks)}", parse_mode="Markdown"
             )
             social_core.record_retry(failed.id, networks)
         except Exception as e:
-            await update.message.reply_text(f"❌ Error: {e}")
+            await message_of(update).reply_text(f"❌ Error: {e}")
 
     elif text.startswith("9"):
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             "🔗 Please send the URL of the video you want to download or clip:",
             reply_markup=ReplyKeyboardRemove(),
         )
         return CLIP_URL
 
     else:
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             "Invalid choice. Please choose from the keyboard."
         )
         return SOCIAL_MENU
@@ -1267,7 +1309,7 @@ async def social_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
     reply_markup = ReplyKeyboardMarkup(
         social_menu_keyboard, resize_keyboard=True, one_time_keyboard=False
     )
-    await update.message.reply_text(
+    await message_of(update).reply_text(
         "--- Social Agent Menu ---\nWhat do you want to do next?",
         reply_markup=reply_markup,
     )
@@ -1279,11 +1321,11 @@ async def drafts_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     waiting = social_core.pending()
     if not waiting:
         reply_markup = ReplyKeyboardMarkup(main_menu_keyboard(), resize_keyboard=True)
-        await update.message.reply_text("ℹ️ No social drafts are waiting for review.", reply_markup=reply_markup)
+        await message_of(update).reply_text("ℹ️ No social drafts are waiting for review.", reply_markup=reply_markup)
         return MAIN_MENU
 
     draft = social_core.resume(waiting[0])
-    context.user_data["draft"] = draft
+    store(context)["draft"] = draft
     val = draft.get("quote") or draft.get("news_text") or draft.get("overlay_text")
     more = f"\n\n_{len(waiting) - 1} more waiting; run /drafts again after this one._" if len(waiting) > 1 else ""
     msg = (
@@ -1337,20 +1379,20 @@ def _critic_note(draft: dict) -> str:
 
 # --- DRAFT REVIEW LOGIC ---
 async def review_post_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    text = update.message.text
-    draft = context.user_data.get("draft")
+    text = text_of(update)
+    draft = store(context).get("draft")
 
     if not draft:
         reply_markup = ReplyKeyboardMarkup(
             social_menu_keyboard, resize_keyboard=True, one_time_keyboard=False
         )
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             "No draft found. Back to menu.", reply_markup=reply_markup
         )
         return SOCIAL_MENU
 
     if text.startswith("✅"):
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             "⏳ Rendering media and publishing approved post...",
             reply_markup=ReplyKeyboardRemove(),
         )
@@ -1374,7 +1416,7 @@ async def review_post_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
             if media_path:
                 with open(media_path, "rb") as media:
                     if media_path.endswith(".mp4"):
-                        await update.message.reply_video(
+                        await message_of(update).reply_video(
                             video=media,
                             caption=msg,
                             parse_mode="Markdown",
@@ -1383,7 +1425,7 @@ async def review_post_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
                             connect_timeout=180,
                         )
                     else:
-                        await update.message.reply_photo(
+                        await message_of(update).reply_photo(
                             photo=media,
                             caption=msg,
                             parse_mode="Markdown",
@@ -1394,12 +1436,12 @@ async def review_post_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
             for reply_id in result.get("reply_drafts", []):
                 await _send_reply_card(update.message, reply_id)
         except Exception as e:
-            await update.message.reply_text(f"❌ Error: {e}")
+            await message_of(update).reply_text(f"❌ Error: {e}")
 
         reply_markup = ReplyKeyboardMarkup(
             social_menu_keyboard, resize_keyboard=True, one_time_keyboard=False
         )
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             "--- Social Agent Menu ---\nWhat do you want to do next?",
             reply_markup=reply_markup,
         )
@@ -1407,28 +1449,28 @@ async def review_post_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
 
     elif "Edit Image Quote" in text or "Edit News Text" in text:
         val = draft.get("quote") or draft.get("news_text") or draft.get("overlay_text")
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             f"Current text: {val}\n\nPlease reply with the new text:",
             reply_markup=ReplyKeyboardRemove(),
         )
         return EDIT_QUOTE
 
     elif "Edit X Post Text" in text:
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             f"Current text: {draft.get('x_post_text', '')}\n\nPlease reply with the new text:",
             reply_markup=ReplyKeyboardRemove(),
         )
         return EDIT_X_POST
 
     elif "Edit Meta Caption" in text:
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             f"Current text: {draft.get('caption', '')}\n\nPlease reply with the new text:",
             reply_markup=ReplyKeyboardRemove(),
         )
         return EDIT_CAPTION
 
     elif text.startswith("🔄"):
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             "⏳ Regenerating draft...", reply_markup=ReplyKeyboardRemove()
         )
         try:
@@ -1440,8 +1482,12 @@ async def review_post_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
                 new_draft = await agents.social().generate_serious_draft()
             elif draft["type"] == "video":
                 new_draft = await agents.social().generate_video_draft()
+            else:
+                raise ValueError(f"a {draft['type']!r} draft can't be regenerated")
+            if new_draft is None:
+                raise RuntimeError("no draft was generated")
 
-            context.user_data["draft"] = social_core.save(new_draft, replaces=draft)
+            store(context)["draft"] = social_core.save(new_draft, replaces=draft)
             val = (
                 new_draft.get("quote")
                 or new_draft.get("news_text")
@@ -1456,11 +1502,11 @@ async def review_post_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
             )
             return REVIEW_POST
         except Exception as e:
-            await update.message.reply_text(f"❌ Error: {e}")
+            await message_of(update).reply_text(f"❌ Error: {e}")
             reply_markup = ReplyKeyboardMarkup(
                 social_menu_keyboard, resize_keyboard=True, one_time_keyboard=False
             )
-            await update.message.reply_text(
+            await message_of(update).reply_text(
                 "--- Social Agent Menu ---\nWhat do you want to do next?",
                 reply_markup=reply_markup,
             )
@@ -1471,13 +1517,13 @@ async def review_post_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
         reply_markup = ReplyKeyboardMarkup(
             social_menu_keyboard, resize_keyboard=True, one_time_keyboard=False
         )
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             "Canceled. Back to Social Agent Menu.", reply_markup=reply_markup
         )
         return SOCIAL_MENU
 
     else:
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             "Invalid choice. Please select from the keyboard."
         )
         return REVIEW_POST
@@ -1485,13 +1531,13 @@ async def review_post_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
 
 # --- EDIT HANDLERS ---
 async def edit_quote_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    draft = context.user_data["draft"]
+    draft = store(context)["draft"]
     if "quote" in draft:
-        draft["quote"] = update.message.text
+        draft["quote"] = text_of(update)
     elif "news_text" in draft:
-        draft["news_text"] = update.message.text
+        draft["news_text"] = text_of(update)
     elif "overlay_text" in draft:
-        draft["overlay_text"] = update.message.text
+        draft["overlay_text"] = text_of(update)
     social_core.update(draft)
 
     val = draft.get("quote") or draft.get("news_text") or draft.get("overlay_text")
@@ -1506,8 +1552,8 @@ async def edit_quote_handler(update: Update, context: ContextTypes.DEFAULT_TYPE)
 
 
 async def edit_x_post_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    draft = context.user_data["draft"]
-    draft["x_post_text"] = update.message.text
+    draft = store(context)["draft"]
+    draft["x_post_text"] = text_of(update)
     social_core.update(draft)
 
     val = draft.get("quote") or draft.get("news_text") or draft.get("overlay_text")
@@ -1522,8 +1568,8 @@ async def edit_x_post_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
 
 
 async def edit_caption_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    draft = context.user_data["draft"]
-    draft["caption"] = update.message.text
+    draft = store(context)["draft"]
+    draft["caption"] = text_of(update)
     social_core.update(draft)
 
     val = draft.get("quote") or draft.get("news_text") or draft.get("overlay_text")
@@ -1538,64 +1584,64 @@ async def edit_caption_handler(update: Update, context: ContextTypes.DEFAULT_TYP
 
 
 async def manual_type_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    text = update.message.text
+    text = text_of(update)
     if text.startswith("0"):
         reply_markup = ReplyKeyboardMarkup(
             social_menu_keyboard, resize_keyboard=True, one_time_keyboard=False
         )
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             "Canceled. Back to Social Agent Menu.", reply_markup=reply_markup
         )
         return SOCIAL_MENU
     elif text.startswith("1"):
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             "✏️ Please send the wording for the quote (this goes on the image and X):",
             reply_markup=ReplyKeyboardRemove(),
         )
         return TEXT_QUOTE
     elif text.startswith("2"):
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             "📸 Please send the photo you want to post (Make sure to send it as a Photo, not as a File).",
             reply_markup=ReplyKeyboardRemove(),
         )
         return PHOTO_FILE
     elif text.startswith("3"):
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             "🎬 Please send the raw video template (.mp4) you want to post.",
             reply_markup=ReplyKeyboardRemove(),
         )
         return VIDEO_FILE
     else:
-        await update.message.reply_text("Invalid choice.")
+        await message_of(update).reply_text("Invalid choice.")
         return MANUAL_TYPE
 
 
 # --- MANUAL TEXT LOGIC ---
 async def receive_text_quote(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    context.user_data["quote"] = update.message.text
-    await update.message.reply_text(
+    store(context)["quote"] = text_of(update)
+    await message_of(update).reply_text(
         "📝 Great! Now send the caption for Instagram and Facebook:"
     )
     return TEXT_CAPTION
 
 
 async def receive_text_caption(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    context.user_data["caption"] = update.message.text
-    await update.message.reply_text(
+    store(context)["caption"] = text_of(update)
+    await message_of(update).reply_text(
         "#️⃣ Finally, send the hashtags for this post (e.g., #trading #crypto):"
     )
     return TEXT_HASHTAGS
 
 
 async def complete_manual_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    hashtags = update.message.text
-    caption = context.user_data["caption"]
-    quote = context.user_data["quote"]
+    hashtags = text_of(update)
+    caption = store(context)["caption"]
+    quote = store(context)["quote"]
 
     full_x_post = f"{quote}\n\n{hashtags}".strip()
     full_meta_caption = f"{caption}\n\n{hashtags}".strip()
 
-    await update.message.reply_text("⏳ Rendering image and posting...")
+    await message_of(update).reply_text("⏳ Rendering image and posting...")
     try:
         image_path = await agents.social().publisher.render_tweet_image(
             quote, filename="manual_quote.png"
@@ -1610,12 +1656,12 @@ async def complete_manual_text(update: Update, context: ContextTypes.DEFAULT_TYP
             )
 
     except Exception as e:
-        await update.message.reply_text(f"❌ Error: {e}")
+        await message_of(update).reply_text(f"❌ Error: {e}")
 
     reply_markup = ReplyKeyboardMarkup(
         social_menu_keyboard, resize_keyboard=True, one_time_keyboard=False
     )
-    await update.message.reply_text(
+    await message_of(update).reply_text(
         "--- Social Agent Menu ---\nWhat do you want to do next?",
         reply_markup=reply_markup,
     )
@@ -1624,39 +1670,39 @@ async def complete_manual_text(update: Update, context: ContextTypes.DEFAULT_TYP
 
 # --- MANUAL PHOTO LOGIC ---
 async def receive_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not update.message.photo:
-        await update.message.reply_text(
+    if not message_of(update).photo:
+        await message_of(update).reply_text(
             "That doesn't look like a photo. Try again or type /cancel."
         )
         return PHOTO_FILE
 
-    photo_file = await update.message.photo[-1].get_file()
+    photo_file = await message_of(update).photo[-1].get_file()
     download_path = os.path.join(os.path.dirname(__file__), "temp_telegram_photo.jpg")
     await photo_file.download_to_drive(download_path)
-    context.user_data["photo_path"] = download_path
+    store(context)["photo_path"] = download_path
 
-    await update.message.reply_text(
+    await message_of(update).reply_text(
         "📝 Photo received! Now send the text/caption for this post (goes on X and Meta):"
     )
     return PHOTO_CAPTION
 
 
 async def receive_photo_caption(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    context.user_data["caption"] = update.message.text
-    await update.message.reply_text(
+    store(context)["caption"] = text_of(update)
+    await message_of(update).reply_text(
         "#️⃣ Finally, send the hashtags for this post (e.g., #trading #crypto):"
     )
     return PHOTO_HASHTAGS
 
 
 async def complete_manual_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    hashtags = update.message.text
-    caption = context.user_data["caption"]
-    photo_path = context.user_data["photo_path"]
+    hashtags = text_of(update)
+    caption = store(context)["caption"]
+    photo_path = store(context)["photo_path"]
 
     full_caption = f"{caption}\n\n{hashtags}".strip()
 
-    await update.message.reply_text("⏳ Rendering Meta template and posting...")
+    await message_of(update).reply_text("⏳ Rendering Meta template and posting...")
     try:
         rendered_image_path = (
             await agents.social().publisher.render_tweet_with_custom_photo(
@@ -1678,12 +1724,12 @@ async def complete_manual_photo(update: Update, context: ContextTypes.DEFAULT_TY
         if os.path.exists(photo_path):
             os.remove(photo_path)
     except Exception as e:
-        await update.message.reply_text(f"❌ Error: {e}")
+        await message_of(update).reply_text(f"❌ Error: {e}")
 
     reply_markup = ReplyKeyboardMarkup(
         social_menu_keyboard, resize_keyboard=True, one_time_keyboard=False
     )
-    await update.message.reply_text(
+    await message_of(update).reply_text(
         "--- Social Agent Menu ---\nWhat do you want to do next?",
         reply_markup=reply_markup,
     )
@@ -1692,29 +1738,30 @@ async def complete_manual_photo(update: Update, context: ContextTypes.DEFAULT_TY
 
 # --- MANUAL VIDEO LOGIC ---
 async def receive_video(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not update.message.video and not update.message.document:
-        await update.message.reply_text(
+    if not message_of(update).video and not message_of(update).document:
+        await message_of(update).reply_text(
             "That doesn't look like a video. Try again or type /cancel."
         )
         return VIDEO_FILE
 
-    video_file_obj = update.message.video or update.message.document
+    video_file_obj = message_of(update).video or message_of(update).document
+    assert video_file_obj is not None  # checked above: a video or a document
     video_file = await video_file_obj.get_file()
     download_path = os.path.join(os.path.dirname(__file__), "temp_telegram_video.mp4")
     await video_file.download_to_drive(download_path)
-    context.user_data["video_path"] = download_path
+    store(context)["video_path"] = download_path
 
-    await update.message.reply_text(
+    await message_of(update).reply_text(
         "📝 Video received! Now send the meme quote (overlay text). If you don't want any text on the video, send 'NONE'."
     )
     return VIDEO_QUOTE
 
 
 async def receive_video_quote(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    text = update.message.text.strip()
-    context.user_data["video_quote"] = None if text.upper() == "NONE" else text
+    text = text_of(update).strip()
+    store(context)["video_quote"] = None if text.upper() == "NONE" else text
 
-    await update.message.reply_text(
+    await message_of(update).reply_text(
         "📝 Now send the caption for this video (goes on X and Meta):",
         reply_markup=ReplyKeyboardRemove(),
     )
@@ -1722,19 +1769,19 @@ async def receive_video_quote(update: Update, context: ContextTypes.DEFAULT_TYPE
 
 
 async def receive_video_caption(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    context.user_data["caption"] = update.message.text
-    await update.message.reply_text(
+    store(context)["caption"] = text_of(update)
+    await message_of(update).reply_text(
         "#️⃣ Finally, send the hashtags for your video (e.g., #trading #crypto):"
     )
     return VIDEO_HASHTAGS
 
 
 async def complete_manual_video(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    user_hashtags = update.message.text.strip()
-    quote = context.user_data["video_quote"]
-    caption = context.user_data["caption"]
+    user_hashtags = text_of(update).strip()
+    quote = store(context)["video_quote"]
+    caption = store(context)["caption"]
 
-    await update.message.reply_text(
+    await message_of(update).reply_text(
         "⏳ Rendering your video draft...",
         reply_markup=ReplyKeyboardRemove(),
     )
@@ -1747,10 +1794,10 @@ async def complete_manual_video(update: Update, context: ContextTypes.DEFAULT_TY
             "overlay_text": quote or "",
             "caption": caption,
             "hashtags": user_hashtags,
-            "template_video": context.user_data["video_path"],
+            "template_video": store(context)["video_path"],
             "is_manual": True,
         }
-        context.user_data["draft"] = social_core.save(draft, replaces=context.user_data.get("draft"))
+        store(context)["draft"] = social_core.save(draft, replaces=store(context).get("draft"))
 
         msg = f"📝 *CUSTOM VIDEO DRAFT GENERATED*\n\n*Overlay Text:*\n{quote or 'NONE'}\n\n*Meta Caption:*\n{full_caption}"
         reply_markup = ReplyKeyboardMarkup(
@@ -1772,11 +1819,11 @@ async def complete_manual_video(update: Update, context: ContextTypes.DEFAULT_TY
 
     except Exception as e:
         logger.error(f"Failed to generate video draft: {e}")
-        await update.message.reply_text(f"❌ Error: {e}")
+        await message_of(update).reply_text(f"❌ Error: {e}")
         reply_markup = ReplyKeyboardMarkup(
             social_menu_keyboard, resize_keyboard=True, one_time_keyboard=False
         )
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             "--- Social Agent Menu ---\nWhat do you want to do next?",
             reply_markup=reply_markup,
         )
@@ -1787,7 +1834,7 @@ async def cancel(update: Update, context: ContextTypes.DEFAULT_TYPE):
     reply_markup = ReplyKeyboardMarkup(
         main_menu_keyboard(), resize_keyboard=True, one_time_keyboard=False
     )
-    await update.message.reply_text(
+    await message_of(update).reply_text(
         "🚫 Canceled manual post.", reply_markup=reply_markup
     )
     return MAIN_MENU
@@ -1815,7 +1862,7 @@ async def _process_tailor_cv(update: Update, url_or_text: str):
         # 3. Generate Cover Letter PDF
         cl_pdf_path = await cover_gen.generate_pdf(letter_text, candidate_data, color_hex=color_hex)
         with open(cl_pdf_path, "rb") as pdf_file:
-            await update.message.reply_document(
+            await message_of(update).reply_document(
                 document=pdf_file,
                 caption=f"✅ Here is your tailored Cover Letter PDF for {label}.",
             )
@@ -1834,7 +1881,7 @@ async def _process_tailor_cv(update: Update, url_or_text: str):
         await engine.generate_pdf(html_content, cv_output_path)
 
         with open(cv_output_path, "rb") as pdf_file:
-            await update.message.reply_document(
+            await message_of(update).reply_document(
                 document=pdf_file,
                 caption=f"✅ Here is the tailored CV for {label} (Brand Color: {color_hex}).",
             )
@@ -1859,34 +1906,34 @@ async def tailor_cv_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def job_seeking_menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    text = update.message.text
+    text = text_of(update)
 
     if text.startswith("0"):
         reply_markup = ReplyKeyboardMarkup(
             main_menu_keyboard(), resize_keyboard=True, one_time_keyboard=False
         )
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             "=== Welcome to Chronos Master Orchestrator ===\nWhich agent do you want to use?",
             reply_markup=reply_markup,
         )
         return MAIN_MENU
 
     elif text.startswith("1"):
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             "🔗 Please send the job posting URL you want to tailor your CV and Cover Letter to:",
             reply_markup=ReplyKeyboardRemove(),
         )
         return TAILOR_CV_URL
 
     elif text.startswith("2"):
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             "📝 Please paste the raw text / description of the job posting to tailor your CV and Cover Letter:",
             reply_markup=ReplyKeyboardRemove(),
         )
         return TAILOR_CV_TEXT
 
     elif text.startswith("3"):
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             "⏳ Scanning remote job boards and matching against your profile...",
             reply_markup=ReplyKeyboardRemove(),
         )
@@ -1896,34 +1943,34 @@ async def job_seeking_menu_handler(update: Update, context: ContextTypes.DEFAULT
             matches = await scraper.find_matches(force_refresh_profile=True)
             await safe_reply(update.message, matches)
         except Exception as e:
-            await update.message.reply_text(f"❌ Failed to fetch jobs: {e}")
+            await message_of(update).reply_text(f"❌ Failed to fetch jobs: {e}")
             
         reply_markup = ReplyKeyboardMarkup(
             job_seeking_menu_keyboard, resize_keyboard=True, one_time_keyboard=False
         )
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             "--- Job Seeking Agent Menu ---\nWhat do you want to do next?",
             reply_markup=reply_markup,
         )
         return JOB_SEEKING_MENU
 
     elif text.startswith("4"):
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             "🔗 Please send the job posting URL or paste the job description to generate interview prep:",
             reply_markup=ReplyKeyboardRemove(),
         )
         return INTERVIEW_PREP_URL
 
     else:
-        await update.message.reply_text(
+        await message_of(update).reply_text(
             "Invalid choice. Please select from the keyboard."
         )
         return JOB_SEEKING_MENU
 
 
 async def receive_cover_letter_url(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    url = update.message.text.strip()
-    await update.message.reply_text(
+    url = text_of(update).strip()
+    await message_of(update).reply_text(
         f"⏳ Generating cover letter based on {url}...\nThis might take a minute."
     )
     try:
@@ -1939,18 +1986,18 @@ async def receive_cover_letter_url(update: Update, context: ContextTypes.DEFAULT
         pdf_path = await generator.generate_pdf(cover_letter_text, candidate_data, color_hex=color_hex)
 
         with open(pdf_path, "rb") as pdf_file:
-            await update.message.reply_document(
+            await message_of(update).reply_document(
                 document=pdf_file,
                 caption=f"✅ Here is your tailored Cover Letter PDF for {url}.",
             )
     except Exception as e:
         logger.error(f"Failed to generate cover letter: {e}")
-        await update.message.reply_text(f"❌ Failed to generate cover letter: {e}")
+        await message_of(update).reply_text(f"❌ Failed to generate cover letter: {e}")
 
     reply_markup = ReplyKeyboardMarkup(
         job_seeking_menu_keyboard, resize_keyboard=True, one_time_keyboard=False
     )
-    await update.message.reply_text(
+    await message_of(update).reply_text(
         "--- Job Seeking Agent Menu ---\nWhat do you want to do next?",
         reply_markup=reply_markup,
     )
@@ -1960,8 +2007,8 @@ async def receive_cover_letter_url(update: Update, context: ContextTypes.DEFAULT
 async def receive_interview_prep_url(
     update: Update, context: ContextTypes.DEFAULT_TYPE
 ):
-    url = update.message.text.strip()
-    await update.message.reply_text(
+    url = text_of(update).strip()
+    await message_of(update).reply_text(
         f"⏳ Generating interview prep based on {url}...\nThis might take a minute."
     )
     try:
@@ -1972,12 +2019,12 @@ async def receive_interview_prep_url(
         await safe_reply(update.message, prep_guide)
     except Exception as e:
         logger.error(f"Failed to generate interview prep: {e}")
-        await update.message.reply_text(f"❌ Failed to generate interview prep: {e}")
+        await message_of(update).reply_text(f"❌ Failed to generate interview prep: {e}")
 
     reply_markup = ReplyKeyboardMarkup(
         job_seeking_menu_keyboard, resize_keyboard=True, one_time_keyboard=False
     )
-    await update.message.reply_text(
+    await message_of(update).reply_text(
         "--- Job Seeking Agent Menu ---\nWhat do you want to do next?",
         reply_markup=reply_markup,
     )
@@ -1985,7 +2032,7 @@ async def receive_interview_prep_url(
 
 
 async def receive_cv_url(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    url = update.message.text.strip()
+    url = text_of(update).strip()
     await _process_tailor_cv(update, url)
 
     reply_markup = ReplyKeyboardMarkup(
@@ -1996,7 +2043,7 @@ async def receive_cv_url(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def receive_cv_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    raw_text = update.message.text.strip()
+    raw_text = text_of(update).strip()
     await _process_tailor_cv(update, raw_text)
 
     reply_markup = ReplyKeyboardMarkup(
@@ -2007,9 +2054,9 @@ async def receive_cv_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    query = update.callback_query
+    query = query_of(update)
     await query.answer()
-    data = query.data
+    data = query.data or ""
     if data.startswith("forex_"):  # buttons on cards sent before the Forex agent became Markets
         data = "markets_" + data[len("forex_"):]
     
@@ -2068,12 +2115,12 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
         pair = data.replace("markets_refresh_", "")
         await safe_edit_message_text(query, f"⏳ Refreshing quantitative market analysis for *{pair}*...")
         result = await markets_core.scan(pair)
-        if result.ok:
+        if result.ok and result.setup is not None:
             new_setup_id = _remember_setup(result.setup)
             card_text, reply_markup = format_markets_card(result.setup, new_setup_id)
             await safe_edit_message_text(query, card_text, reply_markup=reply_markup)
             chart = result.setup.get("chart_path")
-            if chart and os.path.exists(chart) and query.message:
+            if chart and os.path.exists(chart) and isinstance(query.message, Message):
                 try:
                     with open(chart, "rb") as f:
                         await query.message.reply_photo(photo=f, caption=f"{result.setup.get('pair', '')}: refreshed chart")
@@ -2138,12 +2185,13 @@ def main():
     from core import secrets
 
     secrets.migrate_legacy()  # old login-session files move into data/secrets (once)
+    owner_id: int = OWNER_TELEGRAM_ID  # checked above: never None here
 
     async def post_init(application):
         global scheduler
         scheduler = AutonomousScheduler(application)
         # Alerts always go to the owner's private chat, whatever was saved before.
-        scheduler.set_target_chat_id(OWNER_TELEGRAM_ID)
+        scheduler.set_target_chat_id(owner_id)
         asyncio.create_task(scheduler.start_loop())
 
     # Set long timeouts so image rendering and posting doesn't time out the bot

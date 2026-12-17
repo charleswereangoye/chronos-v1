@@ -55,7 +55,7 @@ def normalize_networks(networks: dict[str, bool] | None) -> dict[str, bool]:
     return {n: bool(networks.get(n, True)) for n in NETWORKS}
 
 
-def _status(networks: dict[str, bool]) -> str:
+def _status(networks: dict[str, bool]) -> drafts.Status:
     if all(networks.values()):
         return "published"
     return "failed" if not any(networks.values()) else "partially_published"

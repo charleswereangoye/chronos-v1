@@ -14,7 +14,7 @@ import base64
 import json
 import os
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Any, Literal
 
 import httpx
 
@@ -167,7 +167,7 @@ class OpenAICompatibleProvider(Provider):
         return bool(self.config.model and self.config.base_url and has_key)
 
     def complete(self, req: Request) -> Completion:
-        messages = [{"role": "system", "content": req.system}] if req.system else []
+        messages: list[dict[str, Any]] = [{"role": "system", "content": req.system}] if req.system else []
         messages += [{"role": t.role, "content": t.text} for t in req.history]
         if req.media:
             content: list[dict] = [_audio_unsupported(m) or {"type": "image_url", "image_url": {"url": f"data:{m.mime};base64,{m.b64()}"}} for m in req.media]
@@ -212,7 +212,7 @@ class AnthropicProvider(Provider):
         prompt = req.prompt_with_schema()
         if req.json_mode or req.schema:
             prompt += "\n\nRespond with a single JSON object and nothing else."
-        messages = [{"role": t.role, "content": t.text} for t in req.history]
+        messages: list[dict[str, Any]] = [{"role": t.role, "content": t.text} for t in req.history]
         if req.media:
             content: list[dict] = [
                 _audio_unsupported(m) or {"type": "image", "source": {"type": "base64", "media_type": m.mime, "data": m.b64()}}

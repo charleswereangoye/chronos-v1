@@ -68,6 +68,7 @@ class SocialAgentCoordinator:
             feedback = evaluation.get("feedback") or "General failure. Try again."
             logger.info(f"Critic rejected content. Retrying... (Attempt {attempt+1}/3)")
         
+        assert content is not None  # the loop above always runs at least once
         quote = content.get("image_quote", "")
         x_post_text = content.get("x_post_text", quote)
         caption = content.get("meta_caption", "")
@@ -147,7 +148,7 @@ class SocialAgentCoordinator:
         video_path = None
         x_post_text = draft.get('x_post_text', '')
         caption = draft.get('caption', '')
-        quote = draft.get('quote') or draft.get('news_text') or draft.get('overlay_text')
+        quote = draft.get('quote') or draft.get('news_text') or draft.get('overlay_text') or ''
 
         if draft['type'] == 'persona':
             image_path = await self.publisher.render_tweet_image(quote)

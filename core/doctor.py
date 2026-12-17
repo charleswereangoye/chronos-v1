@@ -50,6 +50,7 @@ def report() -> tuple[list[str], bool]:
         can_start = False
     lines.append("AI providers (config/llm.toml)")
     from core.llm import config as llm_config
+    from core.llm.providers import GeminiProvider
     from core.llm.providers import build
 
     cfg = llm_config.load()
@@ -58,7 +59,7 @@ def report() -> tuple[list[str], bool]:
         provider = build(name, pc)
         if provider.available():
             ready.append(name)
-            detail = f"{len(provider.keys())} key(s)" if pc.type == "gemini" else pc.model
+            detail = f"{len(provider.keys())} key(s)" if isinstance(provider, GeminiProvider) else pc.model
             lines.append(_line(OK, f"{name}: {detail}"))
         elif pc.type != "gemini" and pc.api_key_env and os.getenv(pc.api_key_env) and not pc.model:
             lines.append(_line(WARN, f"{name}: key set but no model; set [providers.{name}] model in config/llm.local.toml"))

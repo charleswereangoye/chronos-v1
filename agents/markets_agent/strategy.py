@@ -292,8 +292,9 @@ def evaluate(inst: Instrument, candles: dict[str, list[Candle]], cfg: StrategyCo
     if target_2 is None:
         return NoSetup("no untaken liquidity beyond target 1 to aim target 2 at", bias)
 
-    r = lambda p: inst.round_price(p) if p is not None else None  # noqa: E731
-    entry_1, entry_2, stop, target_1, target_2 = r(entry_1), r(entry_2), r(stop), r(target_1), r(target_2)
+    r = inst.round_price  # every level is a real price by now; only entry 2 may be absent
+    entry_1, stop, target_1, target_2 = r(entry_1), r(stop), r(target_1), r(target_2)
+    entry_2 = r(entry_2) if entry_2 is not None else None
     entries = [entry_1] + ([entry_2] if entry_2 is not None else [])
     average = sum(entries) / len(entries)
     final_rr = abs(target_2 - average) / abs(average - stop)

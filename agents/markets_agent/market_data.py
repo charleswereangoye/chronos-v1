@@ -42,9 +42,11 @@ class MarketData(Protocol):
 
     def candles(self, inst: Instrument, interval: str, lookback: str) -> list[Candle]:
         """Candles oldest first; [] if the source has none. lookback like '2d' or '5d'."""
+        ...
 
     def last_price(self, symbol: str) -> float | None:
         """The latest price of any symbol (used for currency conversion); None if unknown."""
+        ...
 
 
 def parse_yahoo_chart(payload: dict) -> list[Candle]:

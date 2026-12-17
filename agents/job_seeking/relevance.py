@@ -56,7 +56,7 @@ class Embedder:
         feed = {"input_ids": ids, "attention_mask": mask}
         if "token_type_ids" in self.inputs:
             feed["token_type_ids"] = np.zeros_like(ids)
-        hidden = self.session.run(None, feed)[0]  # (batch, tokens, 384)
+        hidden = np.asarray(self.session.run(None, feed)[0])  # (batch, tokens, 384)
         weights = mask[..., None].astype(hidden.dtype)
         pooled = (hidden * weights).sum(axis=1) / np.clip(weights.sum(axis=1), 1e-9, None)
         return pooled / np.clip(np.linalg.norm(pooled, axis=1, keepdims=True), 1e-9, None)
@@ -121,7 +121,9 @@ def relevant(jobs: list[dict[str, Any]], candidate: dict[str, Any], keyword_filt
     scored = score_jobs(allowed, candidate, model)
     if scored is None:
         return [j for j in allowed if keyword_filter(j)]
-    threshold = (model or embedder()).threshold
+    active = model or embedder()
+    assert active is not None  # score_jobs only returns scores when a model is loaded
+    threshold = active.threshold
     out = []
     for job, sim in scored:
         if sim >= threshold:

@@ -96,7 +96,8 @@ class ChatAgent:
     ) -> str:
         """Blocking implementation: one call through the LLM gateway, with the earlier turns."""
         uid = str(user_id)
-        history = [llm.Turn(role=m["role"], text=m["content"]) for m in self._get_history(uid)]
+        history = [llm.Turn(role="user" if m["role"] == "user" else "assistant", text=m["content"])
+                   for m in self._get_history(uid)]  # the table only holds these two roles
 
         media = []
         if media_path and os.path.exists(media_path):
@@ -109,7 +110,7 @@ class ChatAgent:
         is_audio = bool(media) and media[0].kind == "audio"
         prompt = message or (render("chat.voice_note") if is_audio else "")
         seen_text = ""
-        if media and media[0].kind == "image":
+        if media and media[0].kind == "image" and media_path:
             from core import ocr
 
             if ocr.available():

@@ -11,7 +11,7 @@ class CreatorAgent:
     def __init__(self):
         self.memory = MemoryManager()
         
-    def generate_unique_quote(self, persona_profile: dict, critic_feedback: str = None) -> dict:
+    def generate_unique_quote(self, persona_profile: dict, critic_feedback: str | None = None) -> dict:
         emotional_filter = persona_profile.get('emotional_filter', 'SARCASTIC_REALIST')
         post_format = persona_profile.get('post_format', 'POV_MEME')
         core_theme = persona_profile.get('core_theme', 'Trading struggles')

@@ -27,7 +27,7 @@ from pydantic import BaseModel, ValidationError
 
 from core.db import connect, now
 from core.llm import config as llm_config
-from core.llm.providers import Completion, Media, ProviderError, Request, Turn, build  # noqa: F401  (Media, Turn: for callers)
+from core.llm.providers import Completion, GeminiProvider, Media, ProviderError, Request, Turn, build  # noqa: F401  (Media, Turn: for callers)
 
 logger = logging.getLogger(__name__)
 
@@ -147,7 +147,7 @@ def generate(
         started = time.monotonic()
         model = pc.model or (pc.models[0] if pc.models else "")
         try:
-            completion = provider.complete(req, attempts=attempts) if pc.type == "gemini" else provider.complete(req)
+            completion = provider.complete(req, attempts=attempts) if isinstance(provider, GeminiProvider) else provider.complete(req)
         except ProviderError as e:
             _log(task, name, model, False, str(e), started, prompt, None)
             errors.append(f"{name}: {e}")

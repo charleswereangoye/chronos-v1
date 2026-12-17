@@ -110,3 +110,11 @@ def test_old_balance_variable_still_works(monkeypatch):
     assert markets.account_balance() == 5000
     monkeypatch.setenv("MARKETS_ACCOUNT_BALANCE", "7000")
     assert markets.account_balance() == 7000
+
+
+async def test_a_plan_without_a_stop_is_compared_without_crashing(scanned):
+    # Found by the type check: the stop comparison ran even when the code's plan had no stop
+    levels = {k: v for k, v in SETUP["key_levels"].items() if k != "stop_loss"}
+    scanned({**SETUP, "key_levels": levels})
+    check = await markets.check_entry("XAUUSD buy 2650 sl 2645 tp 2665")
+    assert check.ok and not any("inside the structure" in p for p in check.points)

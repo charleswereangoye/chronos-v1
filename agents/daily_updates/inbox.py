@@ -97,8 +97,9 @@ def _text_of(msg: Message) -> str:
         if part.get_content_maintype() == "multipart" or part.get("Content-Disposition", "").startswith("attachment"):
             continue
         try:
-            payload = part.get_payload(decode=True) or b""
-            text = payload.decode(part.get_content_charset() or "utf-8", errors="replace")
+            payload = part.get_payload(decode=True)
+            raw = payload if isinstance(payload, bytes) else b""
+            text = raw.decode(part.get_content_charset() or "utf-8", errors="replace")
         except Exception:
             continue
         kind = part.get_content_type()
@@ -114,7 +115,8 @@ def parse_message(uid: str, raw: bytes, flags: list[str]) -> Email:
     msg = email.message_from_bytes(raw)
     name, address = parseaddr(_header(msg.get("From")))
     try:
-        received = parsedate_to_datetime(msg.get("Date")) if msg.get("Date") else None
+        date = msg.get("Date")
+        received = parsedate_to_datetime(date) if date else None
         if received is not None and received.tzinfo is None:
             received = received.replace(tzinfo=UTC)
     except (TypeError, ValueError):
@@ -154,13 +156,13 @@ def fetch_recent(hours: int = 24, limit: int = MAX_MESSAGES, settings: InboxSett
         status, _ = conn.select("INBOX", readonly=True)  # EXAMINE: nothing can be changed
         if status != "OK":
             raise InboxError("Couldn't open the inbox.")
-        status, data = conn.uid("SEARCH", None, "SINCE", since)
+        status, data = conn.uid("SEARCH", None, "SINCE", since)  # pyright: ignore[reportArgumentType]  (None: no charset; imaplib accepts it)
         if status != "OK":
             raise InboxError("The inbox search failed.")
         uids = (data[0] or b"").split()[-limit:]
         out: list[Email] = []
         for uid in reversed(uids):  # newest first
-            status, parts = conn.uid("FETCH", uid, f"(FLAGS BODY.PEEK[]<0.{BYTES_PER_MESSAGE}>)")
+            status, parts = conn.uid("FETCH", uid.decode(), f"(FLAGS BODY.PEEK[]<0.{BYTES_PER_MESSAGE}>)")
             if status != "OK" or not parts or not isinstance(parts[0], tuple):
                 continue
             meta, raw = parts[0]
@@ -209,11 +211,11 @@ def fetch_from_senders(senders: list[str], days: int = 3, per_sender: int = 3, m
         if conn.select("INBOX", readonly=True)[0] != "OK":  # EXAMINE: nothing can be changed
             raise InboxError("Couldn't open the inbox.")
         for sender in senders:
-            status, data = conn.uid("SEARCH", None, "SINCE", since, "FROM", f'"{sender}"')
+            status, data = conn.uid("SEARCH", None, "SINCE", since, "FROM", f'"{sender}"')  # pyright: ignore[reportArgumentType]  (None: no charset)
             if status != "OK":
                 continue
             for uid in reversed((data[0] or b"").split()[-per_sender:]):
-                status, parts = conn.uid("FETCH", uid, f"(BODY.PEEK[]<0.{max_bytes}>)")
+                status, parts = conn.uid("FETCH", uid.decode(), f"(BODY.PEEK[]<0.{max_bytes}>)")
                 if status != "OK" or not parts or not isinstance(parts[0], tuple):
                     continue
                 msg = email.message_from_bytes(parts[0][1])
@@ -221,12 +223,14 @@ def fetch_from_senders(senders: list[str], days: int = 3, per_sender: int = 3, m
                 for part in msg.walk():
                     if part.get_content_type() == "text/html":
                         try:
-                            html = (part.get_payload(decode=True) or b"").decode(part.get_content_charset() or "utf-8", errors="replace")
+                            body = part.get_payload(decode=True)
+                            html = (body if isinstance(body, bytes) else b"").decode(part.get_content_charset() or "utf-8", errors="replace")
                         except Exception:
                             html = ""
                         break
                 try:
-                    received = parsedate_to_datetime(msg.get("Date")) if msg.get("Date") else None
+                    date = msg.get("Date")
+                    received = parsedate_to_datetime(date) if date else None
                 except (TypeError, ValueError):
                     received = None
                 out.append(AlertMail(parseaddr(_header(msg.get("From")))[1].lower(), _header(msg.get("Subject")), received, html))
