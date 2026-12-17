@@ -126,7 +126,8 @@ def parse_message(uid: str, raw: bytes, flags: list[str]) -> Email:
         uid=uid,
         sender=name or address,
         sender_email=address.lower(),
-        subject=_header(msg.get("Subject")) or "(no subject)",
+        # Subjects carry codes too ("Your Code - 97919"): masked like the text
+        subject=scrub(_header(msg.get("Subject"))).text or "(no subject)",
         received=received,
         snippet=snippet,
         unread="\\Seen" not in flags,

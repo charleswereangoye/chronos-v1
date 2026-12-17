@@ -56,3 +56,19 @@ def test_email_snippets_are_scrubbed_before_the_llm():
     assert "9988776655" not in mail.snippet and "4111" not in mail.snippet and "712" not in mail.snippet
     assert "12,400" in mail.snippet and "18 Dec" in mail.snippet
     assert mail.sender_email == "alerts@bank.example.com"  # the sender stays: sorting needs it
+
+
+def test_codes_in_email_subjects_are_masked():
+    """Found in the live test: login codes in subjects reached the briefing and the AI."""
+    from email.message import EmailMessage
+
+    from agents.daily_updates.inbox import parse_message
+
+    assert scrub("Your Code - 97919").text == "Your Code - [code]"
+    assert scrub("Your sign-in code is 858951").text == "Your sign-in code is [code]"
+    for subject in ("Your Code - 97919", "Your sign-in code is 858951"):
+        m = EmailMessage()
+        m["From"], m["Subject"], m["Date"] = "Service <no-reply@example.com>", subject, "Thu, 17 Dec 2026 04:00:00 +0000"
+        m.set_content("Use this code to sign in.")
+        mail = parse_message("1", m.as_bytes(), [])
+        assert "97919" not in mail.subject and "858951" not in mail.subject and "[code]" in mail.subject

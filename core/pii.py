@@ -9,7 +9,7 @@ Rules only (no model, no download). They mask:
     payment card numbers  -> [card]      13-19 digits that pass the Luhn check
     IBANs                 -> [iban]      that pass the mod-97 check
     account numbers       -> [account]   6+ digits after "account", "acct", "a/c"
-    one-time codes        -> [code]      4-8 digits after "code", "OTP", "PIN"
+    one-time codes        -> [code]      4-8 digits after "code", "OTP", "PIN" (also "Code - 12345")
     passwords             -> [password]  the word after "password:" or "pwd:"
 
 Dates, times, prices and amounts are left alone: they are what a message is about.
@@ -25,7 +25,7 @@ EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}(?:[ ]?[A-Z0-9]{1,3})?\b")
 LABELLED = [
     ("account", re.compile(r"(?i)\b(?:account|acct|a/c)(?:\s*(?:no|number|#))?\.?\s*[:#]?\s*(\d[\d -]{4,}\d)")),
-    ("code", re.compile(r"(?i)\b(?:code|otp|pin|passcode)(?:\s+is)?\s*[:#]?\s*(\d{4,8})\b")),
+    ("code", re.compile(r"(?i)\b(?:code|otp|pin|passcode)(?:\s+is)?\s*[:#-]?\s*(\d{4,8})\b")),
     ("password", re.compile(r"(?i)\b(?:password|passwd|pwd)\s*(?:is)?\s*[:=]\s*(\S+)")),
 ]
 # Runs of digits with spaces, dashes or brackets; dots and commas are left out so
