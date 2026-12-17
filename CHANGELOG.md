@@ -26,6 +26,7 @@ code, agents as plug-ins, one gateway for every AI call, and code (not the AI) b
 
 ### Setup page
 
+- **Login sessions in `data/secrets/`:** the X and LinkedIn cookie files move out of the agent folders into `data/secrets/` (folder 700, files 600). Old files move there by themselves when the bot or Settings starts; loose permissions are tightened.
 - **Chronos Settings** (`uv run python -m core.settings`; `core.setup` still works): the first time it's a step-by-step setup, after that it opens as Settings, with Save instead of steps.
 - **Profile editor:** contact details, links, career, skills, experience, projects, education and chat personas, edited in the page instead of `config/profile.toml`. Each save is validated (an entry can't lose its company or degree), keeps the other sections, writes a `profile.toml.bak` backup, and makes the next CV pull GitHub and LinkedIn again at once.
 - `uv run python -m core.setup` opens a local setup page: every key with where to get it and a Test button, and a switch per agent. Starting the bot before it's set up opens the page.

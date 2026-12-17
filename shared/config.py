@@ -26,5 +26,6 @@ DRY_RUN = os.getenv("DRY_RUN", "false").lower() in ("true", "1", "yes")
 STATE_DIR = BASE_DIR / "agents" / "social_agent" / "state"
 TEMPLATES_DIR = BASE_DIR / "agents" / "social_agent" / "templates"
 HISTORY_FILE_PATH = STATE_DIR / "history.json"
-STATE_FILE_PATH = STATE_DIR / "state.json"
+# X login cookies: kept with the other login sessions in data/secrets (see core/secrets.py)
+STATE_FILE_PATH = BASE_DIR / "data" / "secrets" / "x_cookies.json"
 OUTPUT_DIR = STATE_DIR / "output"
