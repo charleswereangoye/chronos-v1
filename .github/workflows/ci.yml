@@ -97,7 +97,7 @@ jobs:
         run: uv export --frozen --all-extras --no-dev --no-hashes --no-emit-project -o audit-requirements.txt
 
       - name: No known vulnerabilities (PyPI advisory database and OSV)
-        run: uvx pip-audit==2.10.1 --strict --disable-pip --no-deps -r audit-requirements.txt
+        run: uvx --from pip-audit==2.10.1 pip-audit --strict --disable-pip --no-deps -r audit-requirements.txt
 
   typecheck:
     name: Type check
