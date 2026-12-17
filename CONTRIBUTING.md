@@ -6,6 +6,20 @@ requests with tests are the easiest to review and merge.
 Please follow the [Code of Conduct](CODE_OF_CONDUCT.md). The rules every change follows are in
 [docs/ENGINEERING_STANDARDS.md](docs/ENGINEERING_STANDARDS.md); this page is the short version.
 
+## Licence of your contribution
+
+Chronos is dual-licensed: [AGPL-3.0](LICENSE) for everyone, and a [commercial licence](COMMERCIAL.md)
+for closed-source use (see [NOTICE](NOTICE)). So that both stay possible, by opening a pull request
+you agree that:
+
+- the work is yours to give (you wrote it, or you have the right to submit it);
+- it is licensed to the project under the AGPL-3.0; and
+- you grant Charles Were Angoye a perpetual, worldwide, royalty-free right to also license it
+  under other terms, including commercial ones. You keep the copyright to your work.
+
+Sign off each commit to confirm this (`git commit -s`). That adds a `Signed-off-by:` line with
+your name.
+
 ## Set up
 
 ```bash

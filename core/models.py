@@ -28,8 +28,9 @@ logger = logging.getLogger(__name__)
 
 ROOT = Path(__file__).resolve().parent.parent
 REGISTRY_PATH = ROOT / "config" / "models.toml"
-# Licenses compatible with shipping Chronos under MIT. AGPL/GPL and non-commercial
-# models stay out of the registry; users can still plug them in themselves.
+# Permissive licenses only. Chronos is offered under AGPL-3.0 and under a commercial
+# licence (see COMMERCIAL.md); a GPL/AGPL or non-commercial model would rule out the
+# commercial one, so those stay out of the registry. Users can still plug them in themselves.
 ALLOWED_LICENSES = {"MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause"}
 
 

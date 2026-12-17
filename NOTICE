@@ -1,0 +1,33 @@
+Chronos
+Copyright (c) 2026 Charles Were Angoye. All rights reserved, except as granted below.
+
+Chronos is dual-licensed. You may use it under either:
+
+  1. The GNU Affero General Public License, version 3 only (AGPL-3.0-only),
+     whose full text is in LICENSE. In short: if you use, change or build on
+     Chronos, and you distribute it or let others use it over a network, you
+     must release your complete work, including your changes and everything
+     that is combined with it, under the AGPL-3.0, with its source code.
+
+  2. A commercial licence from the copyright holder, for anyone who wants to
+     use Chronos in closed-source or proprietary work without the AGPL's
+     obligations. See COMMERCIAL.md.
+
+Copying, modifying, distributing or running Chronos outside the terms of one of
+these licences is copyright infringement. The copyright holder reserves the
+right to enforce these terms, including by sending takedown notices and taking
+legal action.
+
+Name and logo. The licences above cover the code. They do not grant any right
+to use the name "Chronos" in connection with this project, or its logo (the
+clock-mark "C" in assets/brand/), to identify another product or service, or to
+suggest endorsement. A modified version must not be presented as the official
+Chronos.
+
+Versions published before 17 December 2026 (up to and including v1.0) were
+released under the MIT licence. Copies of those versions obtained under MIT
+keep the rights that licence gave. Every later change is AGPL-3.0-only or
+commercial, as above.
+
+Chronos includes or downloads third-party software and models under their own
+licences. See THIRD_PARTY_NOTICES.md.
