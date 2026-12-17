@@ -4,6 +4,7 @@ import logging
 from typing import Dict, Any
 from playwright.async_api import async_playwright
 
+from core import secrets
 from core.profile import load_profile
 
 logger = logging.getLogger("LinkedinScraper")
@@ -11,7 +12,7 @@ logger = logging.getLogger("LinkedinScraper")
 class LinkedinScraper:
     def __init__(self):
         self.profile_url = os.getenv("LINKEDIN_PROFILE_URL")
-        self.state_file = os.path.join(os.path.dirname(__file__), "state", "linkedin_state.json")
+        self.state_file = str(secrets.path("linkedin_cookies"))  # data/secrets, readable only by you
 
     async def scrape_profile(self) -> Dict[str, Any]:
         """Uses stored session state to dynamically scrape user profile details."""
@@ -53,7 +54,7 @@ class LinkedinScraper:
                 if "Sign In" in page_title or "Join LinkedIn" in page_title:
                     logger.warning("LinkedIn session appears expired or unauthorized.")
                     await browser.close()
-                    return {"error": "LinkedIn session expired. Please refresh linkedin_state.json."}
+                    return {"error": "LinkedIn session expired. Upload fresh LinkedIn cookies in Chronos Settings."}
 
                 # Smoothly scroll down to trigger lazy loading of profile sections
                 for _ in range(3):

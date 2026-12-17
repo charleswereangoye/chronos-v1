@@ -515,6 +515,9 @@ def serve(open_browser: bool = True, port: int = 0) -> tuple[ThreadingHTTPServer
 
 
 def run(wait: bool = True, open_browser: bool = True) -> None:
+    from core import secrets
+
+    secrets.migrate_legacy()
     server, url, done = serve(open_browser=open_browser)
     opening = "Chronos Settings is open in your browser. If it didn't open, go to:" if open_browser else "Open Chronos Settings:"
     print(opening + "\n\n    " + url + "\n")

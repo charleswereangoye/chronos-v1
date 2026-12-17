@@ -129,7 +129,7 @@ Model credits and licences: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). In
 
 ### Platform rules
 
-Facebook and Instagram use the official Meta Graph API. Posting to X and refreshing from LinkedIn use your logged-in session (cookies): this is **opt-in and against those platforms' terms**, and they can lock or ban the account. It works for the author; decide for your own account. Leave the X and LinkedIn settings empty to keep them off.
+Facebook and Instagram use the official Meta Graph API. Posting to X and refreshing from LinkedIn use your logged-in session (cookies): this is **opt-in and against those platforms' terms**, and they can lock or ban the account. It works for the author; decide for your own account. Leave the X and LinkedIn settings empty to keep them off. The cookie files live in `data/secrets/` (`x_cookies.json`, `linkedin_cookies.json`), readable only by you; files from older versions move there by themselves when the bot starts.
 
 ---
 

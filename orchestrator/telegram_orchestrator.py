@@ -2135,6 +2135,9 @@ def main():
         print("OWNER_TELEGRAM_ID is not set in .env! Refusing to start an unprotected bot.")
         return
     _log_startup_environment()
+    from core import secrets
+
+    secrets.migrate_legacy()  # old login-session files move into data/secrets (once)
 
     async def post_init(application):
         global scheduler
