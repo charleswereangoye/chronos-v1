@@ -6,3 +6,6 @@ status = "ready"
 description = "Market consultant for forex, gold, indices and crypto: finds your strategy's setups with code, checks the news calendar and risk, and keeps a journal. Analysis only: it never places trades."
 install_groups = ["markets"]
 python_modules = ["numpy"]
+
+[env.optional]
+TWELVEDATA_API_KEY = "use Twelve Data spot prices instead of Yahoo Finance"

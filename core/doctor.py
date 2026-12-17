@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import sys
+from pathlib import Path
 
 from dotenv import load_dotenv
 
@@ -98,6 +99,8 @@ def report() -> tuple[list[str], bool]:
             lines.append(_line(FAIL, f"{name}: missing {', '.join(c.missing_env)} in .env"))
         else:
             lines.append(_line(OK, f"{name}: ready"))
+        if c.configured_optional:
+            lines.append(f"         configured: {', '.join(c.configured_optional)}")
         for key, purpose in c.missing_optional.items():
             lines.append(f"         optional: set {key} to {purpose}")
 
@@ -120,7 +123,7 @@ def report() -> tuple[list[str], bool]:
 
 
 def main() -> int:
-    load_dotenv()
+    load_dotenv(Path(__file__).resolve().parent.parent / ".env")
     lines, can_start = report()
     print("Chronos doctor\n")
     print("\n".join(lines))

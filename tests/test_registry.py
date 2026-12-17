@@ -144,3 +144,26 @@ def test_doctor_flags_unknown_disabled_names(profile_with):
     profile_with(["sociall"])
     lines, _ = doctor.report()
     assert any("'sociall'" in line for line in lines)
+
+
+def test_doctor_and_startup_log_configured_optional_keys_without_values(monkeypatch, caplog):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "secret-token-value")
+    monkeypatch.setenv("OWNER_TELEGRAM_ID", "12345")
+    monkeypatch.setenv("GEMINI_API_KEY_1", "secret-gemini-value")
+    monkeypatch.setenv("TWELVEDATA_API_KEY", "secret-twelvedata-value")
+    monkeypatch.setenv("JOOBLE_API_KEY", "secret-jooble-value")
+    monkeypatch.setenv("IMAP_USER", "me@example.com")
+
+    lines, can_start = doctor.report()
+    text = "\n".join(lines)
+    assert can_start
+    assert "configured: TWELVEDATA_API_KEY" in text
+    assert "JOOBLE_API_KEY" in text
+    assert "IMAP_USER" in text
+    assert "secret-twelvedata-value" not in text and "secret-jooble-value" not in text
+
+    with caplog.at_level("INFO"):
+        bot._log_startup_environment()
+    assert "TWELVEDATA_API_KEY" in caplog.text
+    assert "JOOBLE_API_KEY" in caplog.text
+    assert "secret-twelvedata-value" not in caplog.text and "secret-jooble-value" not in caplog.text

@@ -69,7 +69,11 @@ class InboxSettings:
         user, password = os.getenv("IMAP_USER", "").strip(), os.getenv("IMAP_PASSWORD", "").strip()
         if not user or not password:
             return None
-        return cls(os.getenv("IMAP_HOST", "imap.gmail.com").strip(), int(os.getenv("IMAP_PORT", "993")), user, password)
+        host = os.getenv("IMAP_HOST", "imap.gmail.com").strip()
+        # Google displays 16-char app passwords in 4-char groups with spaces; IMAP LOGIN rejects those spaces.
+        if host.endswith("gmail.com") and re.fullmatch(r"[A-Za-z0-9]{4}(?: [A-Za-z0-9]{4}){3}", password):
+            password = password.replace(" ", "")
+        return cls(host, int(os.getenv("IMAP_PORT", "993")), user, password)
 
 
 def _header(value: str | None) -> str:
