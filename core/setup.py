@@ -45,6 +45,15 @@ class Key:
     link: str = ""
     test: str = ""  # name of a test in TESTS
     placeholder: str = ""
+    # Other names Chronos also reads this setting from. `also_first`: those names win over
+    # this one, so a value typed here would be ignored while any of them is set.
+    also: tuple[str, ...] = ()
+    also_first: bool = False
+
+    def saved_names(self, env: dict[str, str]) -> list[str]:
+        """The names this setting is saved under, in the order Chronos reads them."""
+        order = [*self.also, self.name] if self.also_first else [self.name, *self.also]
+        return [n for n in order if env.get(n, "").strip()]
 
 
 @dataclass
@@ -67,15 +76,17 @@ SECTIONS: list[Section] = [
                  "The bot ignores everyone except this ID."]),
     ]),
     Section("ai", "AI provider", None, "One key is enough. Gemini is the default and has a free tier.", [
-        Key("GEMINI_API_KEY", "Google Gemini API key", test="gemini", link="https://aistudio.google.com/apikey",
+        Key("GEMINI_API_KEY", "Google Gemini API key", test="gemini",
+            also=tuple(f"GEMINI_API_KEY_{i}" for i in range(1, 6)), also_first=True, link="https://aistudio.google.com/apikey",
             how=["Open Google AI Studio and sign in.", "Click 'Create API key'.", "Copy the key."]),
-        Key("GROQ_API_KEY", "Groq API key (optional fallback)", link="https://console.groq.com/keys",
+        Key("GROQ_API_KEY", "Groq API key (fallback)", link="https://console.groq.com/keys",
             how=["Sign in to the Groq console.", "Create an API key and copy it."]),
     ]),
     Section("markets", "Markets agent", "markets", "Spot prices for gold, forex and crypto. Without a key, Yahoo Finance is used (gold there is futures).", [
         Key("TWELVEDATA_API_KEY", "Twelve Data API key", test="twelvedata", link="https://twelvedata.com/pricing",
             how=["Sign up for the free Basic plan.", "Open your dashboard → API keys.", "Copy the key."]),
         Key("MARKETS_ACCOUNT_BALANCE", "Account size for position sizing", secret=False, placeholder="e.g. 10000",
+            also=("FOREX_ACCOUNT_BALANCE",),
             how=["The balance used to size positions at 1% risk, in your account currency."]),
     ]),
     Section("briefing", "Daily Briefing agent", "daily_updates", "Reads your inbox and calendar, read-only: it never sends email or changes your calendar.", [
@@ -251,7 +262,8 @@ def run_test(name: str, value: str, env: dict[str, str]) -> tuple[bool, str]:
     key = all_keys().get(name)
     if key is None or not key.test:
         return False, "No test for this setting."
-    value = value or env.get(name, "")
+    saved = key.saved_names(env)
+    value = value or (env[saved[0]] if saved else "")  # no value typed: test the one Chronos uses
     if not value.strip():
         return False, "Enter a value first."
     try:
@@ -277,8 +289,11 @@ def state() -> dict:
         keys = []
         for k in s.keys:
             item = asdict(k)
-            current = env.get(k.name, "")
-            item["set"] = bool(current.strip())
+            names = k.saved_names(env)
+            current = env[names[0]] if names else ""
+            item["set"] = bool(names)
+            item["saved_as"] = names  # names only, never values
+            item["locked"] = bool(k.also_first and names and k.name not in names)  # typing here would be ignored
             item["value"] = "" if k.secret else current
             keys.append(item)
         sections.append({"id": s.id, "title": s.title, "agent": s.agent, "about": s.about, "keys": keys})
@@ -297,7 +312,8 @@ def save(payload: dict) -> dict:
 
         names = {m.name for m in registry.all_agents()}
         set_disabled_agents([n for n in payload["disabled"] if n in names])
-    missing = [k.name for k in known.values() if k.required and not read_env().get(k.name, "").strip()]
+    env = read_env()
+    missing = [k.name for k in known.values() if k.required and not k.saved_names(env)]
     return {"ok": True, "saved": sorted(updates), "missing_required": missing}
 
 

@@ -174,3 +174,39 @@ def test_first_run_without_a_terminal_explains(files, monkeypatch, capsys):
     monkeypatch.setattr(bot, "TELEGRAM_BOT_TOKEN", None)
     bot.main()
     assert "python -m core.setup" in capsys.readouterr().out
+
+
+def test_switching_an_agent_off_and_on_keeps_its_keys(files):
+    env, _ = files
+    env.write_text("JOOBLE_API_KEY=jooble-key\nGITHUB_PAT=gh-token\n", encoding="utf-8")
+    before = env.read_bytes()
+    setup.save({"disabled": ["jobs"]})
+    setup.save({"disabled": []})
+    assert env.read_bytes() == before  # the switch only touches the profile
+    keys = {k["name"]: k for s in setup.state()["sections"] for k in s["keys"]}
+    assert keys["JOOBLE_API_KEY"]["set"] and keys["GITHUB_PAT"]["set"]  # shown as Saved again
+
+
+def test_numbered_gemini_keys_count_as_saved(files):
+    env, _ = files
+    env.write_text("".join(f"GEMINI_API_KEY_{i}=g{i}\n" for i in range(1, 6)), encoding="utf-8")
+    state = setup.state()
+    gemini = next(k for s in state["sections"] for k in s["keys"] if k["name"] == "GEMINI_API_KEY")
+    assert gemini["set"] and gemini["locked"]  # Chronos reads the numbered keys first
+    assert gemini["saved_as"] == [f"GEMINI_API_KEY_{i}" for i in range(1, 6)]
+    assert not any(f"g{i}" in json.dumps(state) for i in range(1, 6))  # names only, never values
+
+
+def test_the_old_balance_name_counts_and_can_be_replaced(files):
+    env, _ = files
+    env.write_text("FOREX_ACCOUNT_BALANCE=2500\n", encoding="utf-8")
+    balance = next(k for s in setup.state()["sections"] for k in s["keys"] if k["name"] == "MARKETS_ACCOUNT_BALANCE")
+    assert balance["set"] and not balance["locked"] and balance["value"] == "2500"
+
+
+def test_test_button_checks_the_saved_key_chronos_uses(monkeypatch):
+    seen = []
+    monkeypatch.setitem(setup.TESTS, "gemini", lambda value, env: seen.append(value) or "ok")
+    env = {"GEMINI_API_KEY": "plain", "GEMINI_API_KEY_1": "numbered"}
+    assert setup.run_test("GEMINI_API_KEY", "", env) == (True, "ok")
+    assert seen == ["numbered"]  # the one the AI gateway would actually use
