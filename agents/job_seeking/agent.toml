@@ -10,3 +10,4 @@ python_modules = ["playwright", "bs4", "pypdf", "colorthief", "jinja2"]
 [env.optional]
 GITHUB_PAT = "refresh your skills and projects from GitHub"
 LINKEDIN_PROFILE_URL = "refresh your profile from LinkedIn"
+JOOBLE_API_KEY = "include Jooble listings in job radar scans"

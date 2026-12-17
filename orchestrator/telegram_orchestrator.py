@@ -2081,6 +2081,14 @@ async def owner_only_gate(update: object, context: ContextTypes.DEFAULT_TYPE) ->
         raise ApplicationHandlerStop
 
 
+def _log_startup_environment() -> None:
+    """Log which optional agent keys from .env are active (key names only, never values)."""
+    for manifest in registry.enabled_agents():
+        c = registry.check(manifest)
+        if c.configured_optional:
+            logger.info("%s optional keys loaded: %s", manifest.name, ", ".join(c.configured_optional))
+
+
 def main():
     global scheduler
     if not TELEGRAM_BOT_TOKEN:
@@ -2089,6 +2097,7 @@ def main():
     if OWNER_TELEGRAM_ID is None:
         print("OWNER_TELEGRAM_ID is not set in .env! Refusing to start an unprotected bot.")
         return
+    _log_startup_environment()
 
     async def post_init(application):
         global scheduler

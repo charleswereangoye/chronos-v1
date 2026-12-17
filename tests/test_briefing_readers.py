@@ -117,6 +117,13 @@ def test_inbox_errors_are_explained(imap, monkeypatch):
         inbox.fetch_recent()
 
 
+def test_gmail_app_password_spaces_are_stripped(monkeypatch):
+    monkeypatch.setenv("IMAP_USER", "me@example.com")
+    monkeypatch.setenv("IMAP_PASSWORD", "abcd efgh ijkl mnop")
+    settings = inbox.InboxSettings.from_env()
+    assert settings is not None and settings.password == "abcdefghijklmnop"
+
+
 # --- calendar -------------------------------------------------------------------------------
 
 ICS = b"""BEGIN:VCALENDAR

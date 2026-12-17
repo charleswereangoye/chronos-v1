@@ -55,6 +55,7 @@ class AgentCheck(BaseModel):
     missing_modules: list[str] = Field(default_factory=list)
     missing_env: list[str] = Field(default_factory=list)
     missing_optional: dict[str, str] = Field(default_factory=dict)
+    configured_optional: list[str] = Field(default_factory=list)
 
     @property
     def runnable(self) -> bool:
@@ -106,8 +107,9 @@ def check(manifest: AgentManifest) -> AgentCheck:
         manifest=manifest,
         enabled=is_enabled(manifest),
         missing_modules=[m for m in manifest.python_modules if not _module_installed(m)],
-        missing_env=[k for k in manifest.env.required if not os.getenv(k)],
-        missing_optional={k: v for k, v in manifest.env.optional.items() if not os.getenv(k)},
+        missing_env=[k for k in manifest.env.required if not os.getenv(k, "").strip()],
+        missing_optional={k: v for k, v in manifest.env.optional.items() if not os.getenv(k, "").strip()},
+        configured_optional=[k for k in manifest.env.optional if os.getenv(k, "").strip()],
     )
 
 
