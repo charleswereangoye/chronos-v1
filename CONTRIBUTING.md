@@ -25,7 +25,7 @@ your name.
 ```bash
 git clone https://github.com/<your-username>/chronos-v1.git
 cd chronos-v1
-uv sync --extra bot                               # add --extra models --extra voice --extra ocr if you work on those
+uv sync --all-extras                              # every agent and optional model; `uv sync` uninstalls any group you leave out
 uv run playwright install --only-shell chromium
 cp .env.example .env
 cp config/profile.example.toml config/profile.toml

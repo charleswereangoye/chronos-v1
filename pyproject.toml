@@ -5,7 +5,7 @@ description = "Personal multi-agent assistant: gold-market scanner, job finder, 
 readme = "README.md"
 license = "AGPL-3.0-only"
 requires-python = ">=3.12"
-authors = [{ name = "Charles Were" }]
+authors = [{ name = "Charles Were Angoye" }]
 
 # Core: what every agent and the Telegram bot need.
 dependencies = [
